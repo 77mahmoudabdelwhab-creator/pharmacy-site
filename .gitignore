@@ -1,0 +1,14 @@
+# build output and environments
+dist/
+build/
+*.spec
+.venv/
+__pycache__/
+*.pyc
+
+# never publish local data or secrets
+*.db
+cloud.json
+errors.log
+prescriptions/
+.env
