@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1F3C77">
+<link rel="icon" href="logo.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="صيدلية العمدة">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>صيدلية الدكتور أحمد العمدة</title>
+<style>
+  :root { --teal:#1F3C77; --green:#D62839; --bg:#F5F7FA; --text:#1F2937; --warn:#92400E; --warnbg:#FEF3C7; --red:#DC2626; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:'Segoe UI',Tahoma,Arial,sans-serif; background:var(--bg); color:var(--text); padding-bottom:84px; }
+  header { background:var(--teal); color:#fff; padding:14px 16px; display:flex; align-items:center; gap:12px; position:sticky; top:0; z-index:5; }
+  header .logo { width:48px; height:48px; border-radius:50%; background:#fff; object-fit:cover; border:2px solid #fff; }
+  .hero { width:100%; height:150px; object-fit:cover; object-position:top; border-radius:14px; margin-bottom:12px; display:block; }
+  .services { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; margin:6px 0 14px; }
+  .services div { background:#fff; border:1px solid #E5E7EB; border-radius:12px; padding:10px; font-size:14px; font-weight:bold; color:var(--teal); text-align:center; }
+  .services span { display:block; font-size:22px; margin-bottom:2px; }
+  .accent { height:4px; background:linear-gradient(90deg,var(--teal),var(--green)); }
+  #install { display:none; background:#E8EDF7; color:var(--teal); padding:10px 14px; font-size:14px; align-items:center; gap:10px; }
+  #install.show { display:flex; }
+  #install span { flex:1; font-weight:bold; }
+  #install button { width:auto; padding:8px 14px; }
+  @media (display-mode: standalone) { header { padding-top:calc(14px + env(safe-area-inset-top)); } }
+  header h1 { font-size:18px; margin:0; flex:1; }
+  header a { background:#fff; color:var(--teal); text-decoration:none; padding:8px 12px; border-radius:8px; font-weight:bold; font-size:14px; }
+  main { max-width:720px; margin:0 auto; padding:14px; }
+  section { display:none; } section.active { display:block; }
+  h2 { color:var(--teal); font-size:20px; margin:6px 0 12px; }
+  .card { background:#fff; border:1px solid #E5E7EB; border-radius:12px; padding:14px; margin-bottom:10px; }
+  .note { background:var(--warnbg); color:var(--warn); border-radius:8px; padding:10px; font-size:14px; margin:10px 0; }
+  input, select, textarea { width:100%; font:inherit; padding:11px; border:1px solid #D1D5DB; border-radius:8px; background:#fff; margin:4px 0 10px; }
+  textarea { min-height:110px; resize:vertical; }
+  label { font-weight:bold; font-size:14px; }
+  button { font:inherit; font-weight:bold; background:var(--teal); color:#fff; border:0; border-radius:10px; padding:13px 18px; cursor:pointer; width:100%; }
+  button.light { background:#fff; color:var(--teal); border:1px solid var(--teal); }
+  button:disabled { background:#9CA3AF; }
+  .pill { display:inline-block; padding:3px 10px; border-radius:99px; font-size:13px; font-weight:bold; }
+  .yes { background:#D1FAE5; color:#065F46; } .no { background:#FEE2E2; color:#991B1B; } .rx { background:#E0E7FF; color:#3730A3; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .muted { color:#6B7280; font-size:14px; }
+  .price { color:var(--teal); font-weight:bold; }
+  .old { text-decoration:line-through; color:#9CA3AF; margin-inline-start:6px; }
+  .consent { display:flex; gap:8px; align-items:flex-start; font-size:14px; margin:6px 0 12px; }
+  .consent input { width:auto; margin:4px 0 0; }
+  .hp { position:absolute; left:-9999px; }
+  .result { border-inline-start:5px solid var(--green); }
+  .code { font-size:24px; font-weight:bold; letter-spacing:2px; direction:ltr; display:inline-block; color:var(--teal); }
+  nav { position:fixed; bottom:0; inset-inline:0; background:#fff; border-top:1px solid #E5E7EB; display:flex; z-index:6; }
+  nav button { background:none; color:#6B7280; border-radius:0; padding:8px 2px; font-size:12px; flex:1; }
+  nav button span { display:block; font-size:20px; }
+  nav button.active { color:var(--teal); border-top:3px solid var(--green); }
+  #banner { background:#1D4ED8; color:#fff; text-align:center; padding:6px; font-size:13px; display:none; }
+</style>
+</head>
+<body>
+<div id="banner">نسخة تجريبية: لم يتم ربط الخادم بعد، ولا يُرسل أي شيء.</div>
+<header>
+  <img class="logo" src="logo.png" alt="">
+  <h1 id="pharmacyName"></h1>
+  <a id="callTop" href="#">اتصل</a>
+</header>
+<div class="accent"></div>
+<div id="install"><span id="installText"></span><button id="installBtn" type="button">تثبيت</button><button id="installClose" class="light" type="button" aria-label="إغلاق">✕</button></div>
+
+<main>
+  <section id="search" class="active">
+    <img class="hero" src="storefront.jpg" alt="">
+    <div class="services">
+      <div><span>🚚</span>خدمة التوصيل للمنازل</div>
+      <div><span>🩺</span>متابعة الضغط والسكر والوزن</div>
+      <div><span>💊</span>استشارات طبية ودوائية مجانية</div>
+      <div><span>🕐</span>مفتوحة 24 ساعة</div>
+    </div>
+    <h2>هل الدواء متاح الآن؟</h2>
+    <input id="q" type="search" placeholder="اكتب اسم الدواء أو المنتج أو المادة الفعالة" autocomplete="off">
+    <div id="results"></div>
+  </section>
+
+  <section id="offers">
+    <h2>العروض</h2>
+    <div id="offersList"></div>
+  </section>
+
+  <section id="ask">
+    <h2>اسأل الصيدلي</h2>
+    <p class="muted">اسأل عن دواء أو كوزمتكس أو اكتب المرض أو الأعراض وسيرد عليك الصيدلي.</p>
+    <form id="askForm">
+      <label for="kind">نوع السؤال</label>
+      <select id="kind">
+        <option value="medicine">سؤال عن دواء</option>
+        <option value="cosmetic">كوزمتكس / عناية</option>
+        <option value="condition">مرض أو أعراض (أريد دواء)</option>
+        <option value="other">أخرى</option>
+      </select>
+      <label for="question">سؤالك</label>
+      <textarea id="question" maxlength="1000" required placeholder="مثال: ما أفضل كريم مرطب للبشرة الجافة؟"></textarea>
+      <label for="name">اسمك (اختياري)</label>
+      <input id="name" maxlength="80" autocomplete="name">
+      <label for="phone">رقم هاتفك للرد (اختياري)</label>
+      <input id="phone" type="tel" inputmode="numeric" dir="ltr" placeholder="01xxxxxxxxx" autocomplete="tel">
+      <input class="hp" id="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+      <label class="consent"><input type="checkbox" id="askConsent"> <span>أوافق على إرسال بياناتي للصيدلية للرد علي (تُحذف بعد 30 يوماً).</span></label>
+      <div class="note">هذه الخدمة للاستفسار العام ولا تغني عن الطبيب. في الحالات الطارئة اتصل بالإسعاف 123. لا تكتب بيانات شخصية أو طبية حساسة.</div>
+      <button type="submit" id="askBtn">إرسال السؤال</button>
+    </form>
+    <div id="askDone"></div>
+  </section>
+
+  <section id="rx">
+    <h2>ارفع الروشتة</h2>
+    <p class="muted">صوّر الروشتة أو اكتب أسماء الأدوية، وسنخبرك بالمتاح منها.</p>
+    <form id="rxForm">
+      <label for="rxFile">صورة الروشتة</label>
+      <input id="rxFile" type="file" accept="image/*">
+      <label for="rxText">أو اكتب الأدوية (كل دواء في سطر)</label>
+      <textarea id="rxText" maxlength="3000" placeholder="Augmentin 1g&#10;بانادول 500 مجم"></textarea>
+      <label for="rxName">اسم المريض (اختياري)</label>
+      <input id="rxName" maxlength="80">
+      <input class="hp" id="website2" tabindex="-1" autocomplete="off" aria-hidden="true">
+      <label class="consent"><input type="checkbox" id="rxConsent"> <span>أوافق على إرسال الروشتة للصيدلية. تُحذف الصورة من الإنترنت بعد استلام الصيدلية لها.</span></label>
+      <button type="submit" id="rxBtn">إرسال الروشتة</button>
+    </form>
+    <div id="rxDone"></div>
+  </section>
+
+  <section id="track">
+    <h2>تابع طلبك</h2>
+    <form id="trackForm">
+      <label for="trackCode">كود الاستفسار أو الروشتة</label>
+      <input id="trackCode" dir="ltr" placeholder="Q-1A2B3C4D" autocomplete="off">
+      <button type="submit">عرض الرد</button>
+    </form>
+    <div id="trackResult"></div>
+    <div id="myCodes"></div>
+  </section>
+
+  <section id="contact">
+    <h2>تواصل معنا</h2>
+    <div class="card">
+      <p><b id="cName"></b></p>
+      <p id="cAddress" class="muted"></p>
+      <p id="cHours" class="muted"></p>
+      <div class="row"><a id="callBtn" href="#" style="flex:1"><button type="button">اتصال</button></a>
+      <a id="waBtn" href="#" target="_blank" rel="noopener" style="flex:1"><button type="button" class="light">واتساب</button></a></div>
+    </div>
+    <div class="note">للطوارئ الطبية اتصل بالإسعاف 123.</div>
+  </section>
+</main>
+
+<nav id="tabs">
+  <button data-tab="search" class="active"><span>🔍</span>المتاح</button>
+  <button data-tab="offers"><span>🏷️</span>العروض</button>
+  <button data-tab="ask"><span>💬</span>اسأل</button>
+  <button data-tab="rx"><span>📄</span>روشتة</button>
+  <button data-tab="track"><span>🔎</span>متابعة</button>
+  <button data-tab="contact"><span>📞</span>تواصل</button>
+</nav>
+
+<script src="config.js"></script>
+<script>
+"use strict";
+const cfg = window.PHARMACY_CONFIG || {};
+const demo = !cfg.supabaseUrl || !cfg.anonKey;
+const $ = (id) => document.getElementById(id);
+
+// ---- helpers --------------------------------------------------------------
+function el(tag, attrs, ...children) {           // builds DOM with textContent only (no HTML injection)
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") node.className = v; else node.setAttribute(k, v);
+  }
+  for (const c of children) if (c != null) node.append(c.nodeType ? c : document.createTextNode(String(c)));
+  return node;
+}
+const money = (p) => (p / 100).toLocaleString("ar-EG", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " ج.م";
+function normalize(t) {                          // same rules as the pharmacy program
+  return (t || "").replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).toLowerCase()
+    .replace(/[ً-ٰٟـ]/g, "").replace(/[أإآ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه")
+    .replace(/\s+/g, " ").trim();
+}
+function newCode(prefix) {
+  const b = crypto.getRandomValues(new Uint8Array(4));
+  return prefix + "-" + Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+async function api(path, options = {}) {
+  const res = await fetch(cfg.supabaseUrl.replace(/\/$/, "") + path, {
+    ...options,
+    headers: { apikey: cfg.anonKey, Authorization: "Bearer " + cfg.anonKey, ...(options.headers || {}) },
+  });
+  if (!res.ok) throw new Error("HTTP " + res.status);
+  const text = await res.text();
+  return text ? JSON.parse(text) : null;
+}
+const json = { "Content-Type": "application/json", Prefer: "return=minimal" };
+
+// ---- demo data (used only when the server is not configured) ---------------------
+const DEMO_CATALOG = [
+  { name_ar: "بانادول", name_en: "Panadol", strength: "500mg", form: "أقراص", category: "مسكنات وخافض حرارة", available: true, price: 3500, requires_rx: false, active_ingredient: "Paracetamol" },
+  { name_ar: "أوجمنتين", name_en: "Augmentin", strength: "1g", form: "أقراص", category: "مضادات حيوية", available: true, price: 12000, requires_rx: true, active_ingredient: "Amoxicillin/Clavulanate" },
+  { name_ar: "كتافلام", name_en: "Cataflam", strength: "50mg", form: "أقراص", category: "مسكنات وخافض حرارة", available: false, price: 5200, requires_rx: false, active_ingredient: "Diclofenac potassium" },
+  { name_ar: "نيفيا كريم مرطب", name_en: "Nivea Soft", strength: "", form: "كريم", category: "كوزمتكس وعناية", available: true, price: 9500, requires_rx: false, active_ingredient: "Moisturizer" },
+  { name_ar: "واقي شمس SPF50", name_en: "Sun Block", strength: "SPF50", form: "لوشن", category: "كوزمتكس وعناية", available: true, price: 31000, requires_rx: false, active_ingredient: "Sunscreen" },
+].map((m) => ({ ...m, search_text: normalize([m.name_ar, m.name_en, m.active_ingredient, m.category, m.form].join(" ")) }));
+const DEMO_OFFERS = [{ title: "عرض الصيف", description: "واقي الشمس بسعر خاص", product: "واقي شمس SPF50", old_price: 31000, offer_price: 26000, ends_on: "2099-01-01", available: true }];
+
+// ---- search -----------------------------------------------------------------
+let timer;
+$("q").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(search, 300); });
+async function search() {
+  const box = $("results");
+  const words = normalize($("q").value).split(" ").map((w) => w.replace(/[^\p{L}\p{N}]/gu, "")).filter(Boolean).slice(0, 5);
+  box.replaceChildren();
+  if (!words.length) return;
+  let rows;
+  try {
+    if (demo) rows = DEMO_CATALOG.filter((m) => words.every((w) => m.search_text.includes(w)));
+    else rows = await api("/rest/v1/catalog?select=name_ar,name_en,strength,form,category,available,price,requires_rx&order=name_ar&limit=40" +
+      words.map((w) => "&search_text=ilike.*" + encodeURIComponent(w) + "*").join(""));
+  } catch (e) { box.append(el("div", { class: "note" }, "تعذر الاتصال. حاول مرة أخرى أو اتصل بالصيدلية.")); return; }
+  if (!rows.length) {
+    box.append(el("div", { class: "card" }, "لم نجد ما تبحث عنه. ", el("a", { href: "#", "data-go": "ask" }, "اسأل الصيدلي")));
+    return;
+  }
+  for (const m of rows) {
+    const card = el("div", { class: "card" },
+      el("b", {}, m.name_ar + (m.name_en ? " | " + m.name_en : "")),
+      el("div", { class: "muted" }, [m.strength, m.form, m.category].filter(Boolean).join(" · ")),
+      el("div", { class: "row" },
+        el("span", { class: "pill " + (m.available ? "yes" : "no") }, m.available ? "متاح الآن" : "غير متاح حالياً"),
+        m.requires_rx ? el("span", { class: "pill rx" }, "يحتاج روشتة") : null,
+        cfg.showPrices !== false && m.price ? el("span", { class: "price" }, money(m.price)) : null));
+    if (!m.available) {
+      const ask = el("button", { class: "light", type: "button" }, "اسأل عن بديل");
+      ask.addEventListener("click", () => { $("question").value = "هل يوجد بديل لـ " + m.name_ar + "؟"; $("kind").value = "medicine"; show("ask"); });
+      card.append(ask);
+    }
+    box.append(card);
+  }
+}
+document.addEventListener("click", (e) => { const a = e.target.closest("[data-go]"); if (a) { e.preventDefault(); show(a.dataset.go); } });
+
+// ---- offers -----------------------------------------------------------------
+async function loadOffers() {
+  const box = $("offersList");
+  box.replaceChildren();
+  let rows;
+  try { rows = demo ? DEMO_OFFERS : await api("/rest/v1/offers?select=*&order=ends_on"); }
+  catch (e) { box.append(el("div", { class: "note" }, "تعذر تحميل العروض.")); return; }
+  if (!rows.length) { box.append(el("div", { class: "card" }, "لا توجد عروض حالياً. تابعنا قريباً.")); return; }
+  for (const o of rows) {
+    box.append(el("div", { class: "card" }, el("b", {}, o.title),
+      o.description ? el("p", {}, o.description) : null,
+      o.offer_price ? el("p", { class: "price" }, "سعر العرض: " + money(o.offer_price), o.old_price ? el("span", { class: "old" }, money(o.old_price)) : null) : null,
+      o.product ? el("div", { class: "row" }, el("span", {}, o.product), el("span", { class: "pill " + (o.available ? "yes" : "no") }, o.available ? "متاح الآن" : "غير متاح حالياً")) : null,
+      el("div", { class: "muted" }, "ساري حتى " + o.ends_on)));
+  }
+}
+
+// ---- storing codes the customer received ------------------------------------------
+function remember(code) {
+  const list = JSON.parse(localStorage.getItem("myCodes") || "[]").filter((c) => c !== code);
+  localStorage.setItem("myCodes", JSON.stringify([code, ...list].slice(0, 10)));
+  drawCodes();
+}
+function drawCodes() {
+  const box = $("myCodes"); box.replaceChildren();
+  const list = JSON.parse(localStorage.getItem("myCodes") || "[]");
+  if (!list.length) return;
+  box.append(el("p", { class: "muted" }, "طلباتك على هذا الجهاز:"));
+  for (const code of list) {
+    const b = el("button", { class: "light", type: "button" }, code);
+    b.style.marginBottom = "6px"; b.dir = "ltr";
+    b.addEventListener("click", () => { $("trackCode").value = code; track(code); });
+    box.append(b);
+  }
+}
+function throttled() {
+  const last = Number(localStorage.getItem("lastSend") || 0);
+  if (Date.now() - last < 30000) { alert("انتظر لحظات قبل إرسال طلب جديد."); return true; }
+  return false;
+}
+function doneBox(target, code, extra) {
+  target.replaceChildren(el("div", { class: "card result" }, el("p", {}, "تم الإرسال بنجاح ✔"),
+    el("p", {}, "كود طلبك:"), el("div", { class: "code" }, code),
+    el("p", { class: "muted" }, "احتفظ بالكود ثم افتح «متابعة» لقراءة الرد. " + (extra || ""))));
+  localStorage.setItem("lastSend", String(Date.now()));
+  remember(code);
+}
+
+// ---- ask the pharmacist -------------------------------------------------------------
+$("askForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if ($("website").value) return;                       // honeypot: bots fill hidden fields
+  if (!$("askConsent").checked) { alert("يلزم الموافقة على إرسال البيانات."); return; }
+  if (throttled()) return;
+  const code = newCode("Q");
+  const row = { code, kind: $("kind").value, question: $("question").value.trim(), customer_name: $("name").value.trim().slice(0, 80),
+    phone: $("phone").value.replace(/\D/g, "").slice(0, 15) };
+  if (row.question.length < 3) { alert("اكتب سؤالك أولاً."); return; }
+  $("askBtn").disabled = true;
+  try {
+    if (demo) localStorage.setItem("demo_" + code, JSON.stringify(row));
+    else await api("/rest/v1/inquiries", { method: "POST", headers: json, body: JSON.stringify(row) });
+    doneBox($("askDone"), code); $("askForm").reset();
+  } catch (err) { alert("تعذر الإرسال. حاول مرة أخرى أو اتصل بالصيدلية."); }
+  $("askBtn").disabled = false;
+});
+
+// ---- prescriptions --------------------------------------------------------------------
+async function toJpeg(file) {                           // shrink and strip metadata before upload
+  const bmp = await createImageBitmap(file);
+  const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bmp.width * scale); canvas.height = Math.round(bmp.height * scale);
+  canvas.getContext("2d").drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  return new Promise((res) => canvas.toBlob(res, "image/jpeg", 0.85));
+}
+$("rxForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if ($("website2").value) return;
+  const file = $("rxFile").files[0], text = $("rxText").value.trim();
+  if (!file && text.length < 3) { alert("ارفع صورة الروشتة أو اكتب أسماء الأدوية."); return; }
+  if (!$("rxConsent").checked) { alert("يلزم الموافقة على إرسال الروشتة."); return; }
+  if (throttled()) return;
+  const code = newCode("RX");
+  $("rxBtn").disabled = true;
+  try {
+    let path = null;
+    if (file) {
+      let blob;
+      try { blob = await toJpeg(file); } catch (err) { alert("تعذر قراءة الصورة. استخدم صورة JPG أو PNG."); $("rxBtn").disabled = false; return; }
+      if (!blob || blob.size > 5 * 1024 * 1024) { alert("الصورة كبيرة جداً."); $("rxBtn").disabled = false; return; }
+      path = code + ".jpg";
+      if (!demo) await api("/storage/v1/object/rx/" + path, { method: "POST", headers: { "Content-Type": "image/jpeg" }, body: blob });
+    }
+    const row = { code, patient_name: $("rxName").value.trim().slice(0, 80), note_text: text, file_path: path };
+    if (demo) localStorage.setItem("demo_" + code, JSON.stringify(row));
+    else await api("/rest/v1/prescription_uploads", { method: "POST", headers: json, body: JSON.stringify(row) });
+    doneBox($("rxDone"), code, "سيراجعها الصيدلي ويحدّث حالتها."); $("rxForm").reset();
+  } catch (err) { alert("تعذر الإرسال. حاول مرة أخرى أو اتصل بالصيدلية."); }
+  $("rxBtn").disabled = false;
+});
+
+// ---- tracking ---------------------------------------------------------------------------
+const RX_STATUS = { new: "وصلت للصيدلية وجارٍ مراجعتها", reviewed: "تمت مراجعتها وهي جاهزة", partially_dispensed: "صُرفت جزئياً", dispensed: "تم صرفها", cancelled: "أُلغيت" };
+async function track(code) {
+  const box = $("trackResult"); box.replaceChildren();
+  code = (code || "").trim().toUpperCase();
+  if (!/^(Q|RX)-[0-9A-F]{8}$/.test(code)) { box.append(el("div", { class: "note" }, "الكود غير صحيح.")); return; }
+  try {
+    const r = demo ? { type: localStorage.getItem("demo_" + code) ? "inquiry" : "none", status: "new", answer: "" }
+      : await api("/rest/v1/rpc/track_request", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ p_code: code }) });
+    if (r.type === "none") box.append(el("div", { class: "note" }, "لم نجد طلباً بهذا الكود."));
+    else if (r.type === "prescription") box.append(el("div", { class: "card result" },
+      el("p", {}, el("b", {}, "حالة الروشتة: "), RX_STATUS[r.status] || r.status),
+      r.auto_reply ? el("div", { class: "note", style: "white-space:pre-wrap" }, r.auto_reply) : null));
+    else if (r.status === "answered") box.append(el("div", { class: "card result" }, el("b", {}, "ردّ الصيدلي:"), el("p", { style: "white-space:pre-wrap" }, r.answer),
+      el("div", { class: "note" }, "هذا الرد استرشادي ولا يغني عن استشارة الطبيب.")));
+    else box.append(el("div", { class: "card result" },
+      el("p", {}, r.status === "closed" ? "تم إغلاق هذا الاستفسار." : "وصل سؤالك للصيدلية وجارٍ الرد عليه."),
+      r.auto_reply ? el("div", { class: "note", style: "white-space:pre-wrap" }, el("b", {}, "رد تلقائي: "), r.auto_reply) : null));
+  } catch (err) { box.append(el("div", { class: "note" }, "تعذر الاتصال. حاول مرة أخرى.")); }
+}
+$("trackForm").addEventListener("submit", (e) => { e.preventDefault(); track($("trackCode").value); });
+
+// ---- tabs and contact ---------------------------------------------------------------------
+function show(name) {
+  document.querySelectorAll("section").forEach((s) => s.classList.toggle("active", s.id === name));
+  document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+  if (name === "offers") loadOffers();
+  if (name === "track") drawCodes();
+  window.scrollTo(0, 0);
+}
+$("tabs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) show(b.dataset.tab); });
+
+document.title = cfg.name || document.title;
+$("pharmacyName").textContent = cfg.name || "";
+$("cName").textContent = cfg.name || "";
+$("cAddress").textContent = cfg.address ? "العنوان: " + cfg.address : "";
+$("cHours").textContent = cfg.hours ? "مواعيد العمل: " + cfg.hours : "";
+for (const id of ["callTop", "callBtn"]) $(id).href = "tel:" + (cfg.phone || "");
+$("waBtn").href = "https://wa.me/" + (cfg.whatsapp || "") + "?text=" + encodeURIComponent("السلام عليكم، عندي استفسار");
+if (demo) $("banner").style.display = "block";
+
+// ---- app install (Android prompt / iPhone instructions) and offline shell ---------------------
+const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+let installEvent = null;
+function showInstall(text, canPrompt) {
+  if (standalone || localStorage.getItem("hideInstall")) return;
+  $("installText").textContent = text;
+  $("installBtn").style.display = canPrompt ? "" : "none";
+  $("install").classList.add("show");
+}
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvent = e; showInstall("ثبّت تطبيق الصيدلية على موبايلك", true); });
+window.addEventListener("appinstalled", () => $("install").classList.remove("show"));
+$("installBtn").addEventListener("click", async () => { if (installEvent) { installEvent.prompt(); await installEvent.userChoice; installEvent = null; $("install").classList.remove("show"); } });
+$("installClose").addEventListener("click", () => { localStorage.setItem("hideInstall", "1"); $("install").classList.remove("show"); });
+if (isIos && !standalone) showInstall("لتثبيت التطبيق: اضغط زر المشاركة ثم «إضافة إلى الشاشة الرئيسية»", false);
+if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+const startTab = location.hash.slice(1);
+if (["search", "offers", "ask", "rx", "track", "contact"].includes(startTab)) show(startTab);
+</script>
+</body>
+</html>
