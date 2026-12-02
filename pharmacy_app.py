@@ -49,7 +49,19 @@ KIOSK_IDLE_MS = 90_000
 
 FORMS = ["أقراص", "كبسولات", "شراب", "حقن", "كريم", "نقط", "بخاخ", "أخرى", "غسول", "لوشن", "شامبو"]
 COSMETICS = "كوزمتكس وعناية"
+# Disease / drug-family sections added to every database (existing ones are kept as they are).
+EXTRA_CATEGORIES = [
+    "مضادات الفطريات", "مضادات الفيروسات", "مضادات الطفيليات والديدان", "أدوية الكوليسترول والدهون",
+    "أدوية القلب والذبحة", "مدرّات البول", "مضادات التجلط والسيولة", "أدوية الغدة الدرقية",
+    "أدوية القولون والإسهال والإمساك", "أدوية الكبد", "أدوية الربو والصدر", "أدوية السعال والكحة",
+    "أدوية الأعصاب والصرع", "أدوية الصداع النصفي", "أدوية النوم والقلق والاكتئاب",
+    "أدوية المسالك البولية والبروستاتا", "أدوية النساء والتوليد", "هرمونات ومنع الحمل", "أدوية الأطفال",
+    "أدوية العظام والمفاصل والروماتيزم", "مرخيات العضلات", "أدوية الأنيميا", "أدوية العيون",
+    "أدوية الأنف والأذن والحنجرة", "أدوية الفم والأسنان", "أدوية الحروق والجروح", "أدوية البواسير",
+    "أدوية الدوخة والغثيان", "مكملات وألبان الأطفال", "أدوية الكلى", "أدوية النقرس", "أدوية الحساسية الجلدية",
+    "العناية بالشعر", "العناية بالبشرة", "العناية بالفم والأسنان", "مستلزمات طبية وأجهزة قياس"]
 DEFAULT_PHONE = "01017847176"
+DEFAULT_WELCOME = "أهلاً بك يا {name} في صيدلية الدكتور أحمد العمدة، شكراً لتواصلك معنا."
 INQUIRY_KINDS = {"medicine": "سؤال عن دواء", "cosmetic": "كوزمتكس / عناية",
                  "condition": "مرض أو أعراض (أريد دواء)", "other": "أخرى"}
 INQUIRY_STATUS = {"new": "جديد", "answered": "تم الرد", "closed": "مغلق"}
@@ -346,7 +358,10 @@ class Store:
         """'origin' tells apart records typed here from those sent by the customer web page."""
         wanted = {"inquiries": {"origin": "TEXT NOT NULL DEFAULT 'local'", "auto_reply": "TEXT NOT NULL DEFAULT ''"},
                   "prescriptions": {"origin": "TEXT NOT NULL DEFAULT 'local'",
-                                    "auto_reply": "TEXT NOT NULL DEFAULT ''"}}
+                                    "auto_reply": "TEXT NOT NULL DEFAULT ''"},
+                  "medicines": {"is_imported": "INTEGER NOT NULL DEFAULT 0",
+                                "order_status": "TEXT NOT NULL DEFAULT ''",
+                                "ordered_at": "TEXT NOT NULL DEFAULT ''"}}
         for table, extra in wanted.items():
             columns = {r[1] for r in self.db.execute(f"PRAGMA table_info({table})")}
             for name, ddl in extra.items():
@@ -358,10 +373,13 @@ class Store:
         self.db.executescript(SCHEMA)
         self._add_columns()
         self.db.execute("INSERT OR IGNORE INTO categories(name_ar) VALUES(?)", (COSMETICS,))
+        for extra in EXTRA_CATEGORIES:
+            self.db.execute("INSERT OR IGNORE INTO categories(name_ar) VALUES(?)", (extra,))
         # Default contact number; the pharmacist can change it in Settings.
         for key in ("info_phone", "info_whatsapp"):
             self.db.execute("INSERT OR IGNORE INTO settings VALUES(?,?)", (key, DEFAULT_PHONE))
         self.db.execute("INSERT OR IGNORE INTO settings VALUES('info_hours', 'مفتوحة 24 ساعة')")
+        self.db.execute("INSERT OR IGNORE INTO settings VALUES('welcome_message', ?)", (DEFAULT_WELCOME,))
         self.db.execute("PRAGMA user_version=2")
 
     def rows(self, sql, args=()):
@@ -428,6 +446,8 @@ class Store:
                          "Concor 5mg OD\nGlucophage 500mg BID qty 2",
                          "زيرتك 10 مجم مرة يومياً\nOtrivin drops"):
                 self._insert_prescription("مريض تجريبي", "طبيب تجريبي", text, None, "staff")
+            for english in ("Effaclar Gel", "Sun Block SPF50", "Ventolin", "Zithromax"):   # demo "imported" items
+                self.db.execute("UPDATE medicines SET is_imported=1 WHERE trade_name_en=?", (english,))
             start, end = date.today(), date.today() + timedelta(days=14)
             for title, text, med_id, old, new in (
                     ("عرض فيتامين سي", "خصم على فيتامين سي 1000 مجم لمدة أسبوعين", ids[27], 4500, 3800),
@@ -452,10 +472,31 @@ class Store:
     def add_category(self, name):
         self.db.execute("INSERT INTO categories(name_ar) VALUES(?)", (name,))
 
-    def medicines(self, search="", category=None, form=None, status=None):
+    def shortages(self, source=None):
+        """Medicines at or below their reorder level, with a suggested order quantity."""
+        found = [m for m in self.medicines() if m["quantity"] <= m["reorder_level"]]
+        if source == "imported":
+            found = [m for m in found if m["is_imported"]]
+        elif source == "local":
+            found = [m for m in found if not m["is_imported"]]
+        elif source == "out":
+            found = [m for m in found if m["quantity"] == 0]
+        for m in found:
+            m["suggested"] = max(m["reorder_level"] * 2 - m["quantity"], 1)
+        return found
+
+    def set_order(self, med_id, ordered):
+        self.db.execute("UPDATE medicines SET order_status=?, ordered_at=? WHERE id=?",
+                        ("ordered" if ordered else "", datetime.now().isoformat(" ", "minutes") if ordered else "",
+                         med_id))
+
+    def medicines(self, search="", category=None, form=None, status=None, source=None):
         sql = ("SELECT m.*, c.name_ar AS category FROM medicines m "
                "JOIN categories c ON c.id=m.category_id WHERE m.is_active=1")
         args = []
+        if source in ("local", "imported"):
+            sql += " AND m.is_imported=?"
+            args.append(1 if source == "imported" else 0)
         term = normalize(search)
         if term:
             fields = ("m.trade_name_ar", "m.trade_name_en", "m.active_ingredient",
@@ -503,7 +544,8 @@ class Store:
 
     def restock(self, med_id, amount):
         def work():
-            self.db.execute("UPDATE medicines SET quantity=quantity+? WHERE id=?", (amount, med_id))
+            self.db.execute("UPDATE medicines SET quantity=quantity+?, order_status='', ordered_at='' WHERE id=?",
+                            (amount, med_id))
             self._move(med_id, amount, "purchase", None)
         self.transaction(work)
 
@@ -611,39 +653,97 @@ class Store:
         items = parse_prescription(text, self.medicines())
         self._write_items(rx_id, items)
         self.db.execute("UPDATE prescriptions SET auto_reply=? WHERE id=?",
-                        (self.prescription_reply(items, False, bool(file_path)), rx_id))
+                        (self.prescription_reply(items, False, bool(file_path), patient), rx_id))
         return rx_id
 
-    def prescription_reply(self, items, reviewed, has_image=False):
-        """Automatic answer for a prescription: is each medicine available? (facts only, no advice)."""
+    @staticmethod
+    def dose_schedule(frequency):
+        """Suggested clock times worked out ONLY from the frequency written in the prescription."""
+        text = normalize(frequency or "")
+        if not text:
+            return ""
+
+        def clock(hour):
+            hour %= 24
+            return f"{hour % 12 or 12} {'ص' if hour < 12 else 'م'}"
+
+        every = re.search(r"كل\s*(\d+)\s*ساع|every\s*(\d+)\s*hour", text)
+        if every:
+            n = int(every.group(1) or every.group(2))
+            if 1 <= n <= 24:
+                times = [clock(8 + n * i) for i in range(max(1, 24 // n))]
+                return f"كل {n} ساعات ({len(times)} مرات يومياً، مثلاً {'، '.join(times)})"
+            return ""
+        patterns = ((r"\bprn\b", "عند الحاجة فقط"),
+                    (r"\bqid\b|اربع مرات|4 مرات", "4 مرات يومياً (مثلاً 8 ص، 12 م، 4 م، 8 م)"),
+                    (r"\btid\b|\btds\b|ثلاث مرات|3 مرات", "3 مرات يومياً (مثلاً 8 ص، 2 م، 8 م)"),
+                    (r"\bbid\b|\bbd\b|مرتين|twice", "مرتين يومياً (مثلاً 8 ص و 8 م)"),
+                    (r"\bod\b|مره|once|daily|يوميا", "مرة يومياً (مثلاً 8 ص)"))
+        for pattern, schedule in patterns:
+            if re.search(pattern, text):
+                return schedule
+        return ""
+
+    def prescription_reply(self, items, reviewed, has_image=False, name=""):
+        """Automatic answer for a prescription: availability, price, and the dosing written on it."""
         if self.setting("auto_reply") == "0":
             return ""
-        lines = []
-        for item in items:
-            med = self.medicine(item["medicine_id"]) if item.get("medicine_id") else None
-            if med and medicine_status(med) in ("ok", "low"):
-                need = item.get("quantity") or 1
-                state = (f"متاح الآن بسعر {money(med['selling_price'])}" if med["quantity"] >= need
-                         else "متاح لكن الكمية المطلوبة غير كافية حالياً")
-            elif med:
-                state = "غير متاح حالياً (سيقترح الصيدلي البديل المناسب)"
-            else:
-                state = "لم نتعرف عليه تلقائياً وسيراجعه الصيدلي"
-            name = f"{med['trade_name_ar']} {med['strength']}".strip() if med else str(item["raw_line"])[:60]
-            lines.append(f"• {name}: {state}")
-        if not lines:
-            what = "صورة روشتتك" if has_image else "روشتتك"
-            body = f"استلمنا {what} وسيقرؤها الصيدلي ويرد عليك بالمتاح."
-        else:
-            head = "راجع الصيدلي روشتتك. حالة الأدوية:" if reviewed else "استلمنا روشتتك. التوافر المبدئي (تلقائي):"
-            body = head + "\n" + "\n".join(lines)
-            if has_image and not reviewed:
-                body += "\nوسيراجع الصيدلي الصورة أيضاً."
-            if not reviewed:
-                body += "\nالنتيجة مبدئية وتحتاج تأكيد الصيدلي."
         phone, hours = self.setting("info_phone"), self.setting("info_hours")
-        tail = " ".join(x for x in ((hours + ".") if hours else "", f"للتأكد اتصل على {phone}." if phone else "") if x)
-        return (body + ("\n" + tail if tail else ""))[:1400]
+
+        def build(with_schedule):
+            lines, total, any_dose = [], 0, False
+            for item in items:
+                med = self.medicine(item["medicine_id"]) if item.get("medicine_id") else None
+                need = item.get("quantity") or 1
+                if med and medicine_status(med) in ("ok", "low"):
+                    if med["quantity"] >= need:
+                        cost = med["selling_price"] * need
+                        total += cost
+                        state = (f"متاح الآن، {need} × {money(med['selling_price'])} = {money(cost)}" if need > 1
+                                 else f"متاح الآن بسعر {money(cost)}")
+                    else:
+                        state = "متاح لكن الكمية المطلوبة غير كافية حالياً"
+                elif med:
+                    state = "غير متاح حالياً (سيقترح الصيدلي البديل المناسب)"
+                else:
+                    state = "لم نتعرف عليه تلقائياً وسيراجعه الصيدلي"
+                name_text = f"{med['trade_name_ar']} {med['strength']}".strip() if med else str(item["raw_line"])[:60]
+                line = f"• {name_text}: {state}"
+                dose = " - ".join(x for x in (item.get("dose"), item.get("frequency"), item.get("duration")) if x)
+                for plain, nice in (("لمده", "لمدة"), ("ايام", "أيام"), ("يوميا", "يومياً"), ("مره", "مرة"),
+                                    ("اسابيع", "أسابيع"), ("اسبوع", "أسبوع")):
+                    dose = dose.replace(plain, nice)   # the parser stores normalized spelling
+                if dose:
+                    any_dose = True
+                    line += f"\n   الجرعة (كما كُتبت في الروشتة): {dose}"
+                    schedule = self.dose_schedule(item.get("frequency")) if with_schedule else ""
+                    if schedule:
+                        line += f"\n   مواعيد الأخذ: {schedule}"
+                elif med:
+                    line += "\n   لم تُذكر الجرعة؛ اسأل الصيدلي"
+                lines.append(line)
+            if not lines:
+                what = "صورة روشتتك" if has_image else "روشتتك"
+                body = f"استلمنا {what} وسيقرؤها الصيدلي ويرد عليك بالمتاح والسعر."
+            else:
+                head = "راجع الصيدلي روشتتك. التفاصيل:" if reviewed else "استلمنا روشتتك. التوافر والسعر المبدئي (تلقائي):"
+                body = head + "\n" + "\n".join(lines)
+                if total:
+                    body += f"\nالإجمالي التقريبي للأدوية المتاحة: {money(total)}"
+                if has_image and not reviewed:
+                    body += "\nوسيراجع الصيدلي الصورة أيضاً."
+                if any_dose and with_schedule:
+                    body += "\nالمواعيد مقترحة من التكرار المكتوب في الروشتة؛ اتبع تعليمات الطبيب والصيدلي."
+                if not reviewed:
+                    body += "\nالنتيجة مبدئية وتحتاج تأكيد الصيدلي."
+            tail = " ".join(x for x in ((hours + ".") if hours else "", f"للتأكد اتصل على {phone}." if phone else "") if x)
+            welcome = self.welcome_text(name)
+            return (welcome + "\n" if welcome else "") + body + ("\n" + tail if tail else "")
+
+        text = build(True)
+        if len(text) > 1500:          # the online table accepts at most 1500 characters
+            text = build(False)
+        return text[:1500]
 
     def add_prescription(self, patient, doctor, text, source_file, source):
         stored = None
@@ -667,8 +767,9 @@ class Store:
         def work():
             self._write_items(rx_id, items)
             reviewed = items and all(i["pharmacist_confirmed"] for i in items)
+            rx = self.prescription(rx_id)
             self.db.execute("UPDATE prescriptions SET auto_reply=? WHERE id=?", (
-                self.prescription_reply(items, bool(reviewed), bool(self.prescription(rx_id)["file_path"])), rx_id))
+                self.prescription_reply(items, bool(reviewed), bool(rx["file_path"]), rx["patient_name"]), rx_id))
             if any(i["dispensed_quantity"] for i in items):
                 self.set_rx_status(rx_id, "partially_dispensed")
             else:
@@ -694,15 +795,20 @@ class Store:
             "INSERT INTO inquiries(reference_code,kind,question,customer_name,phone,created_at,auto_reply) "
             "VALUES(?,?,?,?,?,?,?)",
             (code, kind, question, name, phone, datetime.now().isoformat(" ", "seconds"),
-             self.auto_reply_text(kind, question)))
+             self.auto_reply_text(kind, question, name)))
         return code
 
-    def auto_reply_text(self, kind, question):
+    def welcome_text(self, name=""):
+        """Greeting that opens every automatic reply; {name} becomes the customer's name."""
+        text = (self.setting("welcome_message") or "").strip()
+        return text.replace("{name}", (name or "").strip() or "عزيزي العميل") if text else ""
+
+    def auto_reply_text(self, kind, question, name=""):
         """First automatic answer: facts only (hours, availability, price, delivery). Never medical advice."""
         if self.setting("auto_reply") == "0":
             return ""
         text = normalize(question)
-        parts = ["وصل سؤالك للصيدلية وسيرد عليك الصيدلي في أقرب وقت."]
+        parts = [self.welcome_text(name), "وصل سؤالك للصيدلية وسيرد عليك الصيدلي في أقرب وقت."]
         if self.setting("info_hours"):
             parts.append(self.setting("info_hours") + ".")
         seen = set()
@@ -730,7 +836,7 @@ class Store:
             parts.append("لا نقترح دواءً قبل مراجعة الصيدلي؛ لا تتناول أي دواء دون استشارة الصيدلي أو الطبيب.")
         phone = self.setting("info_phone")
         parts.append((f"للأمور العاجلة اتصل على {phone}. " if phone else "") + "وللطوارئ الطبية اتصل بالإسعاف 123.")
-        return " ".join(parts)[:1400]
+        return " ".join(p for p in parts if p)[:1400]
 
     def inquiries(self):
         return self.rows("SELECT * FROM inquiries ORDER BY CASE status WHEN 'new' THEN 0 "
@@ -794,7 +900,7 @@ class Store:
                 "active_ingredient": m["active_ingredient"], "strength": m["strength"],
                 "form": m["dosage_form"], "category": m["category"],
                 "available": medicine_status(m) in ("ok", "low"), "price": m["selling_price"],
-                "requires_rx": bool(m["requires_prescription"]),
+                "requires_rx": bool(m["requires_prescription"]), "imported": bool(m["is_imported"]),
                 "search_text": normalize(" ".join((m["trade_name_ar"], m["trade_name_en"],
                                                    m["active_ingredient"], m["category"], m["dosage_form"])))})
         return rows
@@ -821,7 +927,8 @@ class Store:
             "INSERT OR IGNORE INTO inquiries(reference_code,kind,question,customer_name,phone,created_at,origin,"
             "auto_reply) VALUES(?,?,?,?,?,?,'web',?)",
             (code, kind, question, str(row.get("customer_name", "")).strip()[:80], phone,
-             datetime.now().isoformat(" ", "seconds"), self.auto_reply_text(kind, question)))
+             datetime.now().isoformat(" ", "seconds"),
+             self.auto_reply_text(kind, question, str(row.get("customer_name", "")))))
         return cursor.rowcount > 0
 
     def import_web_prescription(self, row, data):
@@ -991,7 +1098,11 @@ class Cloud:
 
     def push(self, payload, imported_q, imported_rx):
         """Network only: publish catalog/offers, mark imports, publish replies, purge old data."""
-        self.sync_table("catalog", payload["catalog"])
+        try:
+            self.sync_table("catalog", payload["catalog"])
+        except CloudError:
+            # An older online table has no "imported" column yet: publish without it.
+            self.sync_table("catalog", [{k: v for k, v in r.items() if k != "imported"} for r in payload["catalog"]])
         self.sync_table("offers", payload["offers"])
         if imported_q:
             self.call("PATCH", "/rest/v1/inquiries?code=in.(" + ",".join(imported_q) + ")",
@@ -1320,13 +1431,14 @@ class MedicineDialog(QDialog):
         self.expiry.setCalendarPopup(True)
         self.expiry.setDisplayFormat("yyyy-MM-dd")
         self.rx = QCheckBox("يصرف بروشتة فقط")
+        self.imported = QCheckBox("دواء مستورد")
         for title, widget in (
                 ("الاسم بالعربية *", self.name_ar), ("الاسم بالإنجليزية *", self.name_en),
                 ("المادة الفعالة *", self.active), ("التركيز", self.strength),
                 ("الشكل الدوائي", self.form_box), ("التصنيف", self.category),
                 ("الباركود", self.barcode), ("سعر الشراء", self.buy), ("سعر البيع", self.sell),
                 ("الكمية", self.qty), ("حد إعادة الطلب", self.low), ("تاريخ الانتهاء", self.expiry),
-                ("مكان الرف", self.shelf), ("", self.rx)):
+                ("مكان الرف", self.shelf), ("", self.rx), ("", self.imported)):
             form.addRow(title, widget)
         if med:
             self.name_ar.setText(med["trade_name_ar"])
@@ -1343,6 +1455,7 @@ class MedicineDialog(QDialog):
             self.low.setValue(med["reorder_level"])
             self.expiry.setDate(QDate.fromString(med["expiry_date"], "yyyy-MM-dd"))
             self.rx.setChecked(bool(med["requires_prescription"]))
+            self.imported.setChecked(bool(med["is_imported"]))
         form.addRow(dialog_buttons(self, self.save))
 
     def save(self):
@@ -1356,7 +1469,7 @@ class MedicineDialog(QDialog):
             "reorder_level": self.low.value(),
             "expiry_date": self.expiry.date().toString("yyyy-MM-dd"),
             "shelf_location": self.shelf.text().strip(),
-            "requires_prescription": int(self.rx.isChecked())}
+            "requires_prescription": int(self.rx.isChecked()), "is_imported": int(self.imported.isChecked())}
         if not (data["trade_name_ar"] and data["trade_name_en"] and data["active_ingredient"]):
             return info(self, "يرجى إدخال جميع الحقول المطلوبة (*)")
         if data["selling_price"] <= 0:
@@ -1572,18 +1685,21 @@ class MedicinesPage(Page):
         self.form.addItem("كل الأشكال", None)
         for name in FORMS:
             self.form.addItem(name, name)
+        self.source = QComboBox()
+        for text, key in (("كل المصادر", None), ("محلي", "local"), ("مستورد", "imported")):
+            self.source.addItem(text, key)
         self.status.addItem("كل الحالات", None)
         for key, (text, _) in STATUS.items():
             self.status.addItem(text, key)
         self.load_categories()
         self.search.textChanged.connect(lambda _: self.refresh())
-        for combo in (self.category, self.form, self.status):
+        for combo in (self.category, self.form, self.source, self.status):
             combo.currentIndexChanged.connect(lambda _: self.refresh())
-        filters = row(self.search, self.category, self.form, self.status)
+        filters = row(self.search, self.category, self.form, self.source, self.status)
         filters.setStretch(0, 1)
         self.box.addLayout(filters)
         self.table = make_table(["الاسم", "English", "المادة الفعالة", "التركيز", "الشكل", "التصنيف",
-                                 "السعر", "الكمية", "الانتهاء", "الحالة"])
+                                 "السعر", "الكمية", "الانتهاء", "المصدر", "الحالة"])
         self.table.doubleClicked.connect(lambda _: self.edit())
         self.box.addWidget(self.table, 1)
         self.box.addLayout(row(
@@ -1602,11 +1718,13 @@ class MedicinesPage(Page):
 
     def refresh(self):
         self.shown = self.store.medicines(self.search.text(), self.category.currentData(),
-                                          self.form.currentData(), self.status.currentData())
+                                          self.form.currentData(), self.status.currentData(),
+                                          self.source.currentData())
         fill_table(self.table, [(m["id"], [
             m["trade_name_ar"], m["trade_name_en"], m["active_ingredient"], m["strength"],
             m["dosage_form"], m["category"], price_cell(m["selling_price"]), m["quantity"],
-            m["expiry_date"], status_cell(m)]) for m in self.shown])
+            m["expiry_date"], ("مستورد", "مستورد", "#1F3C77") if m["is_imported"] else "محلي",
+            status_cell(m)]) for m in self.shown])
 
     def chosen(self):
         med_id = selected_id(self.table)
@@ -2146,10 +2264,13 @@ class SettingsPage(Page):
         form = QFormLayout()
         self.info_fields = {}
         for key, title in (("info_phone", "تليفون الصيدلية"), ("info_whatsapp", "رقم واتساب"),
-                           ("info_address", "العنوان"), ("info_hours", "مواعيد العمل")):
+                           ("info_address", "العنوان"), ("info_hours", "مواعيد العمل"),
+                           ("welcome_message", "رسالة الترحيب (في أول كل رد تلقائي)")):
             field = QLineEdit()
             if key in ("info_phone", "info_whatsapp"):
                 field.setLayoutDirection(Qt.LeftToRight)
+            elif key == "welcome_message":
+                field.setPlaceholderText("اكتب {name} ليظهر اسم العميل. اتركها فارغة لإلغاء الترحيب")
             self.info_fields[key] = field
             form.addRow(title, field)
         self.auto_reply_box = QCheckBox("رد تلقائي مبدئي على استفسارات العملاء (مواعيد، توافر وسعر، توصيل)")
@@ -2188,7 +2309,7 @@ class SettingsPage(Page):
 
     def save_info(self):
         for key, field in self.info_fields.items():
-            self.store.set_setting(key, field.text().strip()[:200])
+            self.store.set_setting(key, field.text().strip()[:300])
         self.store.set_setting("auto_reply", "1" if self.auto_reply_box.isChecked() else "0")
         info(self, "تم حفظ بيانات الصيدلية وستظهر في شاشة العملاء")
 
@@ -2237,6 +2358,67 @@ class SettingsPage(Page):
         if confirm(self, "سيتم حذف كل الأدوية والمبيعات والروشتات والاستفسارات والعروض نهائياً. متابعة؟"):
             self.store.clear_demo()
             self.app.reset_state()
+
+
+class ShortagesPage(Page):
+    """Procurement list: everything at or below its reorder level, with a suggested order quantity."""
+
+    def __init__(self, app):
+        super().__init__(app, "النواقص والطلبيات")
+        self.source = QComboBox()
+        for text, key in (("كل النواقص", None), ("مستورد فقط", "imported"), ("محلي فقط", "local"),
+                          ("غير متوفر تماماً", "out")):
+            self.source.addItem(text, key)
+        self.source.currentIndexChanged.connect(lambda _: self.refresh())
+        self.box.addLayout(row(label("عرض:"), self.source, None))
+        self.table = make_table(["الدواء", "المصدر", "الكمية", "حد الطلب", "المقترح طلبه", "الحالة", "حالة الطلب"])
+        self.box.addWidget(self.table, 1)
+        self.box.addWidget(label("المقترح = ضعف حد الطلب ناقص الكمية الحالية. عند توريد الدواء تُمسح علامة «تم الطلب» تلقائياً.",
+                                 "note"))
+        self.box.addLayout(row(
+            button("تم الطلب", lambda: self.mark(True)), button("إلغاء علامة الطلب", lambda: self.mark(False), "light"),
+            button("توريد كمية", self.restock, "light"), None,
+            button("تصدير قائمة الطلب CSV", self.export, "light")))
+        self.shown = []
+
+    def refresh(self):
+        self.shown = self.store.shortages(self.source.currentData())
+        fill_table(self.table, [(m["id"], [
+            f"{m['trade_name_ar']} {m['strength']}".strip(),
+            ("مستورد", "مستورد", "#1F3C77") if m["is_imported"] else "محلي",
+            m["quantity"], m["reorder_level"], m["suggested"], status_cell(m),
+            (f"تم الطلب {m['ordered_at']}", "1", "#059669") if m["order_status"] == "ordered"
+            else ("لم يُطلب بعد", "0", "#DC2626")]) for m in self.shown])
+
+    def chosen(self):
+        med_id = selected_id(self.table)
+        if med_id is None:
+            info(self, "اختر دواءً من الجدول أولاً")
+        return med_id
+
+    def mark(self, ordered):
+        med_id = self.chosen()
+        if med_id:
+            self.store.set_order(med_id, ordered)
+            self.app.refresh_all()
+
+    def restock(self):
+        med_id = self.chosen()
+        if med_id:
+            self.app.restock(med_id)
+
+    def export(self):
+        path, _ = QFileDialog.getSaveFileName(self, "تصدير", "order-list.csv", "CSV (*.csv)")
+        if not path:
+            return
+        with open(path, "w", newline="", encoding="utf-8-sig") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(["الدواء", "English", "المصدر", "الكمية الحالية", "حد الطلب", "المقترح طلبه", "حالة الطلب"])
+            for m in self.shown:
+                writer.writerow([f"{m['trade_name_ar']} {m['strength']}".strip(), m["trade_name_en"],
+                                 "مستورد" if m["is_imported"] else "محلي", m["quantity"], m["reorder_level"],
+                                 m["suggested"], "تم الطلب" if m["order_status"] == "ordered" else "لم يُطلب"])
+        info(self, "تم التصدير")
 
 
 class AskDialog(QDialog):
@@ -2553,9 +2735,11 @@ class Kiosk(QWidget):
         self.search = QLineEdit()
         self.search.setPlaceholderText("ابحث باسم الدواء أو المنتج أو المادة الفعالة")
         self.category, self.form = QComboBox(), QComboBox()
-        self.category.addItem("كل التصنيفات", None)
+        self.category.addItem("كل الأقسام", None)
+        used = {m["category_id"] for m in self.store.medicines()}     # customers only see sections with products
         for cat in self.store.categories():
-            self.category.addItem(cat["name_ar"], cat["id"])
+            if cat["id"] in used:
+                self.category.addItem(cat["name_ar"], cat["id"])
         self.form.addItem("كل الأشكال", None)
         for name in FORMS:
             self.form.addItem(name, name)
@@ -2603,7 +2787,8 @@ class Kiosk(QWidget):
     def refresh(self):
         found = self.store.medicines(self.search.text(), self.category.currentData(), self.form.currentData())
         fill_table(self.table, [(m["id"], [
-            f"{m['trade_name_ar']} | {m['trade_name_en']}", m["dosage_form"], m["strength"],
+            f"{m['trade_name_ar']} | {m['trade_name_en']}" + (" (مستورد)" if m["is_imported"] else ""),
+            m["dosage_form"], m["strength"],
             price_cell(m["selling_price"]), self.availability(m),
             "نعم" if m["requires_prescription"] else "لا"]) for m in found])
 
@@ -2657,15 +2842,9 @@ class Kiosk(QWidget):
         dialog = PrescriptionInput(self.store, "kiosk", self)
         if not self.run(dialog):
             return
-        lines = []
-        for item in self.store.prescription_items(dialog.rx_id):
-            med = self.store.medicine(item["medicine_id"]) if item["medicine_id"] else None
-            state = (f"{med['trade_name_ar']} {med['strength']}: {self.availability(med)[0]}"
-                     if med else "يحتاج مراجعة الصيدلي")
-            lines.append(f"• {item['raw_line']}\n   ← {state}")
-        code = self.store.prescription(dialog.rx_id)["reference_code"]
-        result = "\n".join(lines) or "سيقوم الصيدلي بقراءة الروشتة"
-        self.popup(f"الكود المرجعي: {code}\n\n{result}\n\nالنتيجة مبدئية وتحتاج تأكيد الصيدلي")
+        rx = self.store.prescription(dialog.rx_id)
+        self.popup(f"الكود المرجعي: {rx['reference_code']}\n\n"
+                   + (rx["auto_reply"] or "سيقوم الصيدلي بقراءة الروشتة ويرد عليك."))
 
     def ask(self):
         if time.monotonic() - self.last_ask < 20:
@@ -2781,7 +2960,7 @@ class MainWindow(QMainWindow):
                  ("الأدوية", MedicinesPage(self)), ("الروشتات", self.rx_page),
                  ("التنبيهات", AlertsPage(self)), ("سجل المبيعات", HistoryPage(self)),
                  ("استفسارات العملاء", InquiriesPage(self)), ("العروض", OffersPage(self)),
-                 ("الإعدادات", SettingsPage(self))]
+                 ("النواقص", ShortagesPage(self)), ("الإعدادات", SettingsPage(self))]
         self.nav = QButtonGroup(self)
         for index, (title, page) in enumerate(pages):
             self.stack.addWidget(page)
@@ -2824,6 +3003,8 @@ class MainWindow(QMainWindow):
             self.stack.widget(i).refresh()
         count = len(self.store.alerts())
         self.nav.button(4).setText(f"التنبيهات ({count})" if count else "التنبيهات")
+        missing = sum(1 for m in self.store.shortages() if m["order_status"] != "ordered")
+        self.nav.button(8).setText(f"النواقص ({missing})" if missing else "النواقص")
         waiting = self.store.new_inquiries()
         self.nav.button(6).setText(f"استفسارات العملاء ({waiting})" if waiting else "استفسارات العملاء")
 

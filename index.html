@@ -50,6 +50,10 @@
   .consent { display:flex; gap:8px; align-items:flex-start; font-size:14px; margin:6px 0 12px; }
   .consent input { width:auto; margin:4px 0 0; }
   .hp { position:absolute; left:-9999px; }
+  .verse { text-align:center; font-family:'Amiri','Scheherazade New','Traditional Arabic','Noto Naskh Arabic',serif; font-size:24px; color:var(--teal); margin:4px 0 14px; line-height:1.6; }
+  .chips { display:flex; gap:6px; overflow-x:auto; padding:4px 0 10px; white-space:nowrap; }
+  .chip { width:auto; flex:none; padding:7px 13px; border-radius:99px; font-size:13px; background:#fff; color:var(--teal); border:1px solid var(--teal); }
+  .chip.on { background:var(--teal); color:#fff; }
   #rxPreview { margin:0 0 10px; text-align:center; }
   #rxPreview img { max-width:100%; max-height:280px; border-radius:10px; border:1px solid #D1D5DB; display:block; margin:0 auto 8px; }
   .result { border-inline-start:5px solid var(--green); }
@@ -75,6 +79,7 @@
   <section id="search" class="active">
     <img class="hero" src="storefront.jpg" alt="">
     <div class="card" id="welcome" style="display:none;font-weight:bold;color:var(--teal)"></div>
+    <div class="verse">﴿ وَإِذَا مَرِضْتُ فَهُوَ يَشْفِينِ ﴾</div>
     <div class="services">
       <div><span>🚚</span>خدمة التوصيل للمنازل</div>
       <div><span>🩺</span>متابعة الضغط والسكر والوزن</div>
@@ -83,6 +88,8 @@
     </div>
     <h2>هل الدواء متاح الآن؟</h2>
     <input id="q" type="search" placeholder="اكتب اسم الدواء أو المنتج أو المادة الفعالة" autocomplete="off">
+    <p class="muted" style="margin:0 0 4px">أو تصفّح حسب القسم:</p>
+    <div id="cats" class="chips"></div>
     <div id="results"></div>
   </section>
 
@@ -219,9 +226,20 @@ const DEMO_CATALOG = [
   { name_ar: "أوجمنتين", name_en: "Augmentin", strength: "1g", form: "أقراص", category: "مضادات حيوية", available: true, price: 12000, requires_rx: true, active_ingredient: "Amoxicillin/Clavulanate" },
   { name_ar: "كتافلام", name_en: "Cataflam", strength: "50mg", form: "أقراص", category: "مسكنات وخافض حرارة", available: false, price: 5200, requires_rx: false, active_ingredient: "Diclofenac potassium" },
   { name_ar: "نيفيا كريم مرطب", name_en: "Nivea Soft", strength: "", form: "كريم", category: "كوزمتكس وعناية", available: true, price: 9500, requires_rx: false, active_ingredient: "Moisturizer" },
-  { name_ar: "واقي شمس SPF50", name_en: "Sun Block", strength: "SPF50", form: "لوشن", category: "كوزمتكس وعناية", available: true, price: 31000, requires_rx: false, active_ingredient: "Sunscreen" },
+  { name_ar: "واقي شمس SPF50", name_en: "Sun Block", strength: "SPF50", form: "لوشن", category: "كوزمتكس وعناية", available: true, price: 31000, requires_rx: false, imported: true, active_ingredient: "Sunscreen" },
 ].map((m) => ({ ...m, search_text: normalize([m.name_ar, m.name_en, m.active_ingredient, m.category, m.form].join(" ")) }));
 const DEMO_OFFERS = [{ title: "عرض الصيف", description: "واقي الشمس بسعر خاص", product: "واقي شمس SPF50", old_price: 31000, offer_price: 26000, ends_on: "2099-01-01", available: true }];
+
+// ---- catalog query (works whether or not the online table has the "imported" column yet) ------------
+let withImported = true;
+async function catalogQuery(extra) {
+  const fields = () => "name_ar,name_en,strength,form,category,available,price,requires_rx" + (withImported ? ",imported" : "");
+  try { return await api("/rest/v1/catalog?select=" + fields() + extra); }
+  catch (e) {
+    if (withImported && String(e).includes("400")) { withImported = false; return api("/rest/v1/catalog?select=" + fields() + extra); }
+    throw e;
+  }
+}
 
 // ---- search -----------------------------------------------------------------
 let timer;
@@ -234,13 +252,16 @@ async function search() {
   let rows;
   try {
     if (demo) rows = DEMO_CATALOG.filter((m) => words.every((w) => m.search_text.includes(w)));
-    else rows = await api("/rest/v1/catalog?select=name_ar,name_en,strength,form,category,available,price,requires_rx&order=name_ar&limit=40" +
+    else rows = await catalogQuery("&order=name_ar&limit=40" +
       words.map((w) => "&search_text=ilike.*" + encodeURIComponent(w) + "*").join(""));
   } catch (e) { box.append(el("div", { class: "note" }, "تعذر الاتصال. حاول مرة أخرى أو اتصل بالصيدلية.")); return; }
   if (!rows.length) {
     box.append(el("div", { class: "card" }, "لم نجد ما تبحث عنه. ", el("a", { href: "#", "data-go": "ask" }, "اسأل الصيدلي")));
     return;
   }
+  renderRows(box, rows);
+}
+function renderRows(box, rows) {
   for (const m of rows) {
     const card = el("div", { class: "card" },
       el("b", {}, m.name_ar + (m.name_en ? " | " + m.name_en : "")),
@@ -248,6 +269,7 @@ async function search() {
       el("div", { class: "row" },
         el("span", { class: "pill " + (m.available ? "yes" : "no") }, m.available ? "متاح الآن" : "غير متاح حالياً"),
         m.requires_rx ? el("span", { class: "pill rx" }, "يحتاج روشتة") : null,
+        m.imported ? el("span", { class: "pill rx" }, "مستورد") : null,
         cfg.showPrices !== false && m.price ? el("span", { class: "price" }, money(m.price)) : null));
     if (!m.available) {
       const ask = el("button", { class: "light", type: "button" }, "اسأل عن بديل");
@@ -257,6 +279,34 @@ async function search() {
     box.append(card);
   }
 }
+// ---- browse by section (disease / drug family) ---------------------------------------------------
+async function loadCategories() {
+  const box = $("cats");
+  box.replaceChildren();
+  let cats = [];
+  try {
+    const rows = demo ? DEMO_CATALOG : await api("/rest/v1/catalog?select=category&limit=1000");
+    cats = [...new Set(rows.map((r) => r.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ar"));
+  } catch (e) { return; }
+  for (const c of cats) {
+    const b = el("button", { type: "button", class: "chip" }, c);
+    b.addEventListener("click", () => browse(c, b));
+    box.append(b);
+  }
+}
+async function browse(category, button) {
+  document.querySelectorAll("#cats .chip").forEach((x) => x.classList.toggle("on", x === button));
+  $("q").value = "";
+  const out = $("results");
+  out.replaceChildren();
+  try {
+    const rows = demo ? DEMO_CATALOG.filter((m) => m.category === category)
+      : await catalogQuery("&order=name_ar&limit=60&category=eq." + encodeURIComponent(category));
+    if (!rows.length) out.append(el("div", { class: "card" }, "لا توجد منتجات في هذا القسم حالياً."));
+    else renderRows(out, rows);
+  } catch (e) { out.append(el("div", { class: "note" }, "تعذر الاتصال. حاول مرة أخرى أو اتصل بالصيدلية.")); }
+}
+loadCategories();
 document.addEventListener("click", (e) => { const a = e.target.closest("[data-go]"); if (a) { e.preventDefault(); show(a.dataset.go); } });
 
 // ---- offers -----------------------------------------------------------------
@@ -323,23 +373,28 @@ async function instantAvailability(text) {
     else rows = (await Promise.all(words.map((w) => api("/rest/v1/catalog?select=name_ar,name_en,strength,available,price,requires_rx&limit=10&search_text=ilike.*" + encodeURIComponent(w) + "*")))).flat();
   } catch (e) { return []; }
   const seen = new Set(), lines = [];
+  let total = 0;
   for (const m of rows) {
     const key = m.name_ar + m.strength;
     if (seen.has(key)) continue;
     const names = [normalize(m.name_ar).replace(/\s*\d.*$/, ""), (m.name_en || "").toLowerCase()].filter((n) => n.length >= 3);
     if (!names.some((n) => norm.includes(n))) continue;      // the medicine must really be named in the text
     seen.add(key);
+    if (m.available) total += m.price || 0;
     lines.push(("• " + m.name_ar + " " + m.strength).replace(/\s+$/, "") + ": " +
       (m.available ? "متاح الآن" + (cfg.showPrices !== false && m.price ? " بسعر " + money(m.price) : "") : "غير متاح حالياً، وسيقترح الصيدلي البديل المناسب") +
       (m.requires_rx ? " (يُصرف بروشتة)" : ""));
     if (lines.length >= 5) break;
   }
+  lines.total = total;
   return lines;
 }
 function instantCard(lines, name, kind) {
   const parts = [el("b", {}, "رد تلقائي فوري"), el("p", {}, "أهلاً بك يا " + ((name || "").trim() || "عزيزي العميل") + "، شكراً لتواصلك معنا.")];
   if (lines.length) {
     parts.push(el("div", { style: "white-space:pre-wrap;margin-bottom:8px" }, lines.join("\n")));
+    if (kind === "rx" && lines.total && cfg.showPrices !== false) parts.push(el("p", {}, "إجمالي علبة من كل صنف متاح: " + money(lines.total)));
+    if (kind === "rx") parts.push(el("p", { class: "muted" }, "سعر الروشتة بالكميات، والجرعات ومواعيد أخذ الدواء، تظهر لك في «متابعة» بعد مراجعة الصيدلي."));
     parts.push(el("p", { class: "muted" }, "النتيجة مبدئية وتحتاج تأكيد الصيدلي."));
   } else parts.push(el("p", {}, "وصل طلبك وسيرد عليك الصيدلي بالمتاح في أقرب وقت."));
   if (kind === "condition") parts.push(el("p", { class: "muted" }, "لا نقترح دواءً قبل مراجعة الصيدلي؛ لا تتناول أي دواء دون استشارة الصيدلي أو الطبيب."));
