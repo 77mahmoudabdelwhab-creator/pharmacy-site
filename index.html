@@ -50,6 +50,8 @@
   .consent { display:flex; gap:8px; align-items:flex-start; font-size:14px; margin:6px 0 12px; }
   .consent input { width:auto; margin:4px 0 0; }
   .hp { position:absolute; left:-9999px; }
+  #rxPreview { margin:0 0 10px; text-align:center; }
+  #rxPreview img { max-width:100%; max-height:280px; border-radius:10px; border:1px solid #D1D5DB; display:block; margin:0 auto 8px; }
   .result { border-inline-start:5px solid var(--green); }
   .code { font-size:24px; font-weight:bold; letter-spacing:2px; direction:ltr; display:inline-block; color:var(--teal); }
   nav { position:fixed; bottom:0; inset-inline:0; background:#fff; border-top:1px solid #E5E7EB; display:flex; z-index:6; }
@@ -118,8 +120,18 @@
     <h2>ارفع الروشتة</h2>
     <p class="muted">صوّر الروشتة أو اكتب أسماء الأدوية، وسنخبرك بالمتاح منها.</p>
     <form id="rxForm">
-      <label for="rxFile">صورة الروشتة</label>
-      <input id="rxFile" type="file" accept="image/*">
+      <label>صورة الروشتة</label>
+      <div class="row" style="margin:4px 0 8px">
+        <button type="button" id="camBtn" style="flex:1">📷 صوّر الروشتة</button>
+        <button type="button" id="galBtn" class="light" style="flex:1">🖼️ من المعرض</button>
+      </div>
+      <input id="rxCam" type="file" accept="image/*" capture="environment" hidden>
+      <input id="rxFile" type="file" accept="image/*" hidden>
+      <div id="rxPreview" hidden>
+        <img id="rxThumb" alt="معاينة الروشتة">
+        <button type="button" id="rxClear" class="light">إزالة الصورة</button>
+      </div>
+      <p class="muted">ضع الروشتة كاملة داخل الصورة، في إضاءة جيدة وبدون اهتزاز، ليسهل على الصيدلي قراءتها.</p>
       <label for="rxText">أو اكتب الأدوية (كل دواء في سطر)</label>
       <textarea id="rxText" maxlength="3000" placeholder="Augmentin 1g&#10;بانادول 500 مجم"></textarea>
       <label for="rxName">اسم المريض (اختياري)</label>
@@ -323,10 +335,22 @@ async function toJpeg(file) {                           // shrink and strip meta
   canvas.getContext("2d").drawImage(bmp, 0, 0, canvas.width, canvas.height);
   return new Promise((res) => canvas.toBlob(res, "image/jpeg", 0.85));
 }
+let pickedFile = null;                                   // the photo from the camera or the gallery
+function setPicked(file) {
+  if (!file) { pickedFile = null; $("rxPreview").hidden = true; $("rxThumb").removeAttribute("src"); return; }
+  if (!file.type.startsWith("image/")) { alert("اختر صورة فقط."); return; }
+  pickedFile = file;
+  $("rxThumb").src = URL.createObjectURL(file);
+  $("rxPreview").hidden = false;
+}
+$("camBtn").addEventListener("click", () => $("rxCam").click());
+$("galBtn").addEventListener("click", () => $("rxFile").click());
+for (const id of ["rxCam", "rxFile"]) $(id).addEventListener("change", (e) => { setPicked(e.target.files[0]); e.target.value = ""; });
+$("rxClear").addEventListener("click", () => setPicked(null));
 $("rxForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   if ($("website2").value) return;
-  const file = $("rxFile").files[0], text = $("rxText").value.trim();
+  const file = pickedFile, text = $("rxText").value.trim();
   if (!file && text.length < 3) { alert("ارفع صورة الروشتة أو اكتب أسماء الأدوية."); return; }
   if (!$("rxConsent").checked) { alert("يلزم الموافقة على إرسال الروشتة."); return; }
   if (throttled()) return;
@@ -344,7 +368,7 @@ $("rxForm").addEventListener("submit", async (e) => {
     const row = { code, patient_name: $("rxName").value.trim().slice(0, 80), note_text: text, file_path: path };
     if (demo) localStorage.setItem("demo_" + code, JSON.stringify(row));
     else await api("/rest/v1/prescription_uploads", { method: "POST", headers: json, body: JSON.stringify(row) });
-    doneBox($("rxDone"), code, "سيراجعها الصيدلي ويحدّث حالتها."); $("rxForm").reset();
+    doneBox($("rxDone"), code, "سيراجعها الصيدلي ويحدّث حالتها."); $("rxForm").reset(); setPicked(null);
   } catch (err) { alert("تعذر الإرسال. حاول مرة أخرى أو اتصل بالصيدلية."); }
   $("rxBtn").disabled = false;
 });
