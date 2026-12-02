@@ -307,6 +307,46 @@ function doneBox(target, code, extra) {
   remember(code);
 }
 
+// ---- instant automatic reply: is each medicine in the text available? -------------------------
+const STOP = new Set(["هل", "متاح", "متاحه", "موجود", "موجوده", "عندكم", "عندك", "عايز", "عاوز", "اريد", "ابحث", "دواء", "دوا",
+  "علبه", "شريط", "سعر", "كام", "ممكن", "لو", "في", "من", "علي", "على", "عن", "ان", "او", "ايه", "مطلوب"]);
+async function instantAvailability(text) {
+  const norm = normalize(text);
+  const base = norm.split(" ").map((w) => w.replace(/[^\p{L}\p{N}]/gu, "")).filter((w) => w.length >= 3 && !STOP.has(w));
+  // "وكتافلام" = "و" + "كتافلام": also try the word without a glued prefix letter
+  const variants = (w) => [w, w.length > 5 && w.startsWith("ال") ? w.slice(2) : null, w.length > 4 && /^[وبلف]/.test(w) ? w.slice(1) : null].filter(Boolean);
+  const words = [...new Set(base.flatMap(variants))].slice(0, 9);
+  if (!words.length) return [];
+  let rows = [];
+  try {
+    if (demo) rows = DEMO_CATALOG.filter((m) => words.some((w) => m.search_text.includes(w)));
+    else rows = (await Promise.all(words.map((w) => api("/rest/v1/catalog?select=name_ar,name_en,strength,available,price,requires_rx&limit=10&search_text=ilike.*" + encodeURIComponent(w) + "*")))).flat();
+  } catch (e) { return []; }
+  const seen = new Set(), lines = [];
+  for (const m of rows) {
+    const key = m.name_ar + m.strength;
+    if (seen.has(key)) continue;
+    const names = [normalize(m.name_ar).replace(/\s*\d.*$/, ""), (m.name_en || "").toLowerCase()].filter((n) => n.length >= 3);
+    if (!names.some((n) => norm.includes(n))) continue;      // the medicine must really be named in the text
+    seen.add(key);
+    lines.push(("• " + m.name_ar + " " + m.strength).replace(/\s+$/, "") + ": " +
+      (m.available ? "متاح الآن" + (cfg.showPrices !== false && m.price ? " بسعر " + money(m.price) : "") : "غير متاح حالياً، وسيقترح الصيدلي البديل المناسب") +
+      (m.requires_rx ? " (يُصرف بروشتة)" : ""));
+    if (lines.length >= 5) break;
+  }
+  return lines;
+}
+function instantCard(lines, name, kind) {
+  const parts = [el("b", {}, "رد تلقائي فوري"), el("p", {}, "أهلاً بك يا " + ((name || "").trim() || "عزيزي العميل") + "، شكراً لتواصلك معنا.")];
+  if (lines.length) {
+    parts.push(el("div", { style: "white-space:pre-wrap;margin-bottom:8px" }, lines.join("\n")));
+    parts.push(el("p", { class: "muted" }, "النتيجة مبدئية وتحتاج تأكيد الصيدلي."));
+  } else parts.push(el("p", {}, "وصل طلبك وسيرد عليك الصيدلي بالمتاح في أقرب وقت."));
+  if (kind === "condition") parts.push(el("p", { class: "muted" }, "لا نقترح دواءً قبل مراجعة الصيدلي؛ لا تتناول أي دواء دون استشارة الصيدلي أو الطبيب."));
+  parts.push(el("p", { class: "muted" }, "للأمور العاجلة اتصل على " + (cfg.phone || "الصيدلية") + "." + (cfg.hours ? " " + cfg.hours + "." : "") + " وللطوارئ الطبية اتصل بالإسعاف 123."));
+  return el("div", { class: "card result" }, ...parts);
+}
+
 // ---- ask the pharmacist -------------------------------------------------------------
 $("askForm").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -322,6 +362,7 @@ $("askForm").addEventListener("submit", async (e) => {
     if (demo) localStorage.setItem("demo_" + code, JSON.stringify(row));
     else await api("/rest/v1/inquiries", { method: "POST", headers: json, body: JSON.stringify(row) });
     doneBox($("askDone"), code); $("askForm").reset();
+    $("askDone").append(instantCard(await instantAvailability(row.question), row.customer_name, row.kind));
   } catch (err) { alert("تعذر الإرسال. حاول مرة أخرى أو اتصل بالصيدلية."); }
   $("askBtn").disabled = false;
 });
@@ -369,6 +410,7 @@ $("rxForm").addEventListener("submit", async (e) => {
     if (demo) localStorage.setItem("demo_" + code, JSON.stringify(row));
     else await api("/rest/v1/prescription_uploads", { method: "POST", headers: json, body: JSON.stringify(row) });
     doneBox($("rxDone"), code, "سيراجعها الصيدلي ويحدّث حالتها."); $("rxForm").reset(); setPicked(null);
+    $("rxDone").append(instantCard(await instantAvailability(text), row.patient_name, "rx"));
   } catch (err) { alert("تعذر الإرسال. حاول مرة أخرى أو اتصل بالصيدلية."); }
   $("rxBtn").disabled = false;
 });
