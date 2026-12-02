@@ -8,6 +8,7 @@ window.PHARMACY_CONFIG = {
   address: "",                   // optional
   hours: "مفتوحة 24 ساعة",       // shown in the contact tab
   showPrices: true,
+  welcome: "أهلاً بك في صيدلية الدكتور أحمد العمدة 👋 اعرف المتاح من الأدوية والكوزمتكس، واسأل الصيدلي، وارفع روشتتك.",
 
   // Leave both empty to preview the page with demo data (nothing is sent anywhere).
   supabaseUrl: "https://mranxlwpmxfmthdkdevt.supabase.co",

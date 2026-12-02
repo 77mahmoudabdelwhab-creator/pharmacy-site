@@ -72,6 +72,7 @@
 <main>
   <section id="search" class="active">
     <img class="hero" src="storefront.jpg" alt="">
+    <div class="card" id="welcome" style="display:none;font-weight:bold;color:var(--teal)"></div>
     <div class="services">
       <div><span>🚚</span>خدمة التوصيل للمنازل</div>
       <div><span>🩺</span>متابعة الضغط والسكر والوزن</div>
@@ -382,6 +383,7 @@ $("tabs").addEventListener("click", (e) => { const b = e.target.closest("button"
 
 document.title = cfg.name || document.title;
 $("pharmacyName").textContent = cfg.name || "";
+if (cfg.welcome) { $("welcome").textContent = cfg.welcome; $("welcome").style.display = "block"; }
 $("cName").textContent = cfg.name || "";
 $("cAddress").textContent = cfg.address ? "العنوان: " + cfg.address : "";
 $("cHours").textContent = cfg.hours ? "مواعيد العمل: " + cfg.hours : "";
