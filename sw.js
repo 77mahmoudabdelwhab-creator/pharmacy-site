@@ -1,6 +1,6 @@
 // Service worker: lets the page open instantly and show its shell without internet.
 // Calls to the server (Supabase) are never cached, so availability is always live.
-const CACHE = "pharmacy-v1";
+const CACHE = "pharmacy-v2";
 const SHELL = ["./", "index.html", "config.js", "logo.png", "storefront.jpg", "icon-192.png", "manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
