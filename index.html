@@ -62,7 +62,13 @@
   nav button { background:none; color:#6B7280; border-radius:0; padding:8px 2px; font-size:12px; flex:1; }
   nav button span { display:block; font-size:20px; }
   nav button.active { color:var(--teal); border-top:3px solid var(--green); }
-  #banner { background:#1D4ED8; color:#fff; text-align:center; padding:6px; font-size:13px; display:none; }
+  .slots { display:grid; grid-template-columns:repeat(auto-fill,minmax(86px,1fr)); gap:6px; margin:6px 0 12px; }
+  .slots button { padding:9px 2px; font-size:13px; background:#fff; color:var(--teal); border:1px solid var(--teal); }
+  .slots button.on { background:var(--teal); color:#fff; }
+  .slots button:disabled { background:#E5E7EB; color:#9CA3AF; border-color:#E5E7EB; text-decoration:line-through; }
+  .times input { width:auto; margin:4px 0; }
+  .times a { display:inline-block; font-size:13px; color:var(--teal); font-weight:bold; margin-inline-start:8px; }
+  #banner {background:#1D4ED8; color:#fff; text-align:center; padding:6px; font-size:13px; display:none; }
 </style>
 </head>
 <body>
@@ -80,6 +86,7 @@
     <img class="hero" src="storefront.jpg" alt="">
     <div class="card" id="welcome" style="display:none;font-weight:bold;color:var(--teal)"></div>
     <div class="verse">﴿ وَإِذَا مَرِضْتُ فَهُوَ يَشْفِينِ ﴾</div>
+    <button type="button" data-go="doctors" style="margin-bottom:12px;background:var(--green)">🩺 احجز ميعاد عند دكتور</button>
     <div class="services">
       <div><span>🚚</span>خدمة التوصيل للمنازل</div>
       <div><span>🩺</span>متابعة الضغط والسكر والوزن</div>
@@ -91,6 +98,37 @@
     <p class="muted" style="margin:0 0 4px">أو تصفّح حسب القسم:</p>
     <div id="cats" class="chips"></div>
     <div id="results"></div>
+  </section>
+
+  <section id="doctors">
+    <h2>احجز ميعاد عند دكتور</h2>
+    <div id="docBrowse">
+      <input id="docQ" type="search" placeholder="ابحث باسم الدكتور أو التخصص" autocomplete="off">
+      <div id="specs" class="chips"></div>
+      <p id="docCount" class="muted"></p>
+      <div id="docList"></div>
+    </div>
+    <div id="docBooking" hidden>
+      <button type="button" id="docBack" class="light" style="margin-bottom:10px">→ رجوع لقائمة الدكاترة</button>
+      <div id="docInfo" class="card"></div>
+      <form id="bookForm">
+        <label for="bookDate">اليوم</label>
+        <select id="bookDate"></select>
+        <label>الميعاد</label>
+        <div id="slots" class="slots"></div>
+        <label for="bookName">اسم المريض</label>
+        <input id="bookName" maxlength="80" required autocomplete="name">
+        <label for="bookPhone">رقم الموبايل</label>
+        <input id="bookPhone" type="tel" inputmode="numeric" dir="ltr" placeholder="01xxxxxxxxx" required autocomplete="tel">
+        <label for="bookNote">ملاحظة (اختياري)</label>
+        <input id="bookNote" maxlength="500">
+        <input class="hp" id="website3" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <label class="consent"><input type="checkbox" id="bookConsent"> <span>أوافق على إرسال بياناتي للصيدلية لتأكيد الحجز.</span></label>
+        <div class="note">الحجز طلب مبدئي، ويصبح مؤكداً بعد رد الصيدلية. في الحالات الطارئة اتصل بالإسعاف 123.</div>
+        <button type="submit" id="bookBtn">احجز الميعاد</button>
+      </form>
+    </div>
+    <div id="bookDone"></div>
   </section>
 
   <section id="offers">
@@ -143,6 +181,8 @@
       <textarea id="rxText" maxlength="3000" placeholder="Augmentin 1g&#10;بانادول 500 مجم"></textarea>
       <label for="rxName">اسم المريض (اختياري)</label>
       <input id="rxName" maxlength="80">
+      <label for="rxPhone">رقم الموبايل (اختياري، للتواصل معك)</label>
+      <input id="rxPhone" type="tel" inputmode="numeric" dir="ltr" placeholder="01xxxxxxxxx" autocomplete="tel">
       <input class="hp" id="website2" tabindex="-1" autocomplete="off" aria-hidden="true">
       <label class="consent"><input type="checkbox" id="rxConsent"> <span>أوافق على إرسال الروشتة للصيدلية. تُحذف الصورة من الإنترنت بعد استلام الصيدلية لها.</span></label>
       <button type="submit" id="rxBtn">إرسال الروشتة</button>
@@ -153,7 +193,7 @@
   <section id="track">
     <h2>تابع طلبك</h2>
     <form id="trackForm">
-      <label for="trackCode">كود الاستفسار أو الروشتة</label>
+      <label for="trackCode">كود الاستفسار أو الروشتة أو الحجز</label>
       <input id="trackCode" dir="ltr" placeholder="Q-1A2B3C4D" autocomplete="off">
       <button type="submit">عرض الرد</button>
     </form>
@@ -176,6 +216,7 @@
 
 <nav id="tabs">
   <button data-tab="search" class="active"><span>🔍</span>المتاح</button>
+  <button data-tab="doctors"><span>🩺</span>دكاترة</button>
   <button data-tab="offers"><span>🏷️</span>العروض</button>
   <button data-tab="ask"><span>💬</span>اسأل</button>
   <button data-tab="rx"><span>📄</span>روشتة</button>
@@ -461,9 +502,18 @@ $("rxForm").addEventListener("submit", async (e) => {
       path = code + ".jpg";
       if (!demo) await api("/storage/v1/object/rx/" + path, { method: "POST", headers: { "Content-Type": "image/jpeg" }, body: blob });
     }
-    const row = { code, patient_name: $("rxName").value.trim().slice(0, 80), note_text: text, file_path: path };
+    const row = { code, patient_name: $("rxName").value.trim().slice(0, 80), note_text: text, file_path: path,
+      phone: digits($("rxPhone").value).slice(0, 15) };
     if (demo) localStorage.setItem("demo_" + code, JSON.stringify(row));
-    else await api("/rest/v1/prescription_uploads", { method: "POST", headers: json, body: JSON.stringify(row) });
+    else {
+      const send = (body) => api("/rest/v1/prescription_uploads", { method: "POST", headers: json, body: JSON.stringify(body) });
+      try { await send(row); }
+      catch (e) {                      // an online table without the "phone" column yet still gets the prescription
+        if (!String(e).includes("400")) throw e;
+        const { phone, ...old } = row;
+        await send(old);
+      }
+    }
     doneBox($("rxDone"), code, "سيراجعها الصيدلي ويحدّث حالتها."); $("rxForm").reset(); setPicked(null);
     $("rxDone").append(instantCard(await instantAvailability(text), row.patient_name, "rx"));
   } catch (err) { alert("تعذر الإرسال. حاول مرة أخرى أو اتصل بالصيدلية."); }
@@ -475,14 +525,21 @@ const RX_STATUS = { new: "وصلت للصيدلية وجارٍ مراجعتها"
 async function track(code) {
   const box = $("trackResult"); box.replaceChildren();
   code = (code || "").trim().toUpperCase();
-  if (!/^(Q|RX)-[0-9A-F]{8}$/.test(code)) { box.append(el("div", { class: "note" }, "الكود غير صحيح.")); return; }
+  if (!/^(Q|RX|BK)-[0-9A-F]{8}$/.test(code)) { box.append(el("div", { class: "note" }, "الكود غير صحيح.")); return; }
   try {
     const r = demo ? { type: localStorage.getItem("demo_" + code) ? "inquiry" : "none", status: "new", answer: "" }
       : await api("/rest/v1/rpc/track_request", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ p_code: code }) });
     if (r.type === "none") box.append(el("div", { class: "note" }, "لم نجد طلباً بهذا الكود."));
-    else if (r.type === "prescription") box.append(el("div", { class: "card result" },
-      el("p", {}, el("b", {}, "حالة الروشتة: "), RX_STATUS[r.status] || r.status),
-      r.auto_reply ? el("div", { class: "note", style: "white-space:pre-wrap" }, r.auto_reply) : null));
+    else if (r.type === "prescription") {
+      box.append(el("div", { class: "card result" },
+        el("p", {}, el("b", {}, "حالة الروشتة: "), RX_STATUS[r.status] || r.status),
+        r.auto_reply ? el("div", { class: "note", style: "white-space:pre-wrap" }, r.auto_reply) : null));
+      if (Array.isArray(r.reminders) && r.reminders.length && r.status !== "cancelled") box.append(reminderCard(r.reminders, code));
+    }
+    else if (r.type === "booking") box.append(el("div", { class: "card result" },
+      el("p", {}, el("b", {}, "حالة الحجز: "), BOOK_STATUS[r.status] || r.status),
+      el("p", {}, r.doctor + " · " + dayText(r.date) + " · " + timeText(r.time)),
+      r.reply ? el("div", { class: "note", style: "white-space:pre-wrap" }, r.reply) : null));
     else if (r.status === "answered") box.append(el("div", { class: "card result" }, el("b", {}, "ردّ الصيدلي:"), el("p", { style: "white-space:pre-wrap" }, r.answer),
       el("div", { class: "note" }, "هذا الرد استرشادي ولا يغني عن استشارة الطبيب.")));
     else box.append(el("div", { class: "card result" },
@@ -492,11 +549,208 @@ async function track(code) {
 }
 $("trackForm").addEventListener("submit", (e) => { e.preventDefault(); track($("trackCode").value); });
 
+// ---- doctors and booking -------------------------------------------------------------------
+const BOOK_STATUS = { new: "في انتظار تأكيد الصيدلية", confirmed: "مؤكد ✔", cancelled: "ملغي", done: "تم الكشف" };
+const DEMO_DOCTORS = [
+  { id: 1, name: "دكتور تجريبي ١", specialty: "باطنة", clinic: "عنوان تجريبي", fee: 20000, days: "0,1,2,3,4,6", start_time: "17:00", end_time: "21:00", slot_minutes: 20, notes: "" },
+  { id: 2, name: "دكتورة تجريبية ٢", specialty: "أطفال", clinic: "عنوان تجريبي", fee: 15000, days: "0,2,4", start_time: "12:00", end_time: "15:00", slot_minutes: 15, notes: "" },
+  { id: 3, name: "دكتور تجريبي ٣", specialty: "عظام", clinic: "", fee: null, days: "1,3,6", start_time: "18:00", end_time: "22:00", slot_minutes: 30, notes: "" },
+];
+const WEEKDAYS = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+const PAGE = 20;
+let doctors = null, specialty = "", shown = PAGE, doctor = null, slot = "";
+function digits(t) { return (t || "").replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/\D/g, ""); }
+const pad = (n) => String(n).padStart(2, "0");
+const isoDay = (d) => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+const minutes = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
+const clockText = (m) => pad(Math.floor(m / 60)) + ":" + pad(m % 60);
+function timeText(t) { const h = Number(t.slice(0, 2)); return (h % 12 || 12) + ":" + t.slice(3) + (h < 12 ? " ص" : " م"); }
+function dayText(iso) { const d = new Date(iso + "T00:00"); return WEEKDAYS[d.getDay()] + " " + d.getDate() + "/" + (d.getMonth() + 1); }
+const daysText = (days) => String(days).split(",").filter(Boolean).map((i) => WEEKDAYS[Number(i)]).join("، ");
+
+async function loadDoctors() {
+  if (doctors) return drawDoctors();
+  const list = $("docList"); list.replaceChildren(el("p", { class: "muted" }, "جارٍ التحميل…"));
+  try {
+    if (demo) doctors = DEMO_DOCTORS;
+    else {
+      const all = [];
+      for (let offset = 0; offset < 2000; offset += 1000) {
+        const page = await api("/rest/v1/doctors?select=*&order=specialty,name&limit=1000&offset=" + offset);
+        all.push(...page);
+        if (page.length < 1000) break;
+      }
+      doctors = all;
+    }
+  } catch (e) { list.replaceChildren(el("div", { class: "note" }, "حجز الدكاترة غير متاح حالياً. اتصل بالصيدلية.")); return; }
+  const box = $("specs"); box.replaceChildren();
+  const names = [...new Set(doctors.map((d) => d.specialty))].sort((a, b) => a.localeCompare(b, "ar"));
+  for (const name of names) {
+    const b = el("button", { type: "button", class: "chip" }, name);
+    b.addEventListener("click", () => {
+      specialty = specialty === name ? "" : name; shown = PAGE;
+      box.querySelectorAll(".chip").forEach((x) => x.classList.toggle("on", x.textContent === specialty));
+      drawDoctors();
+    });
+    box.append(b);
+  }
+  drawDoctors();
+}
+function drawDoctors() {
+  const list = $("docList"); list.replaceChildren();
+  const words = normalize($("docQ").value).split(" ").filter(Boolean);
+  const found = doctors.filter((d) => (!specialty || d.specialty === specialty) &&
+    words.every((w) => normalize([d.name, d.specialty, d.clinic].join(" ")).includes(w)));
+  $("docCount").textContent = doctors.length ? "عدد الدكاترة: " + found.length : "";
+  if (!found.length) { list.append(el("div", { class: "card" }, doctors.length ? "لا يوجد دكتور بهذا البحث." : "سيتم إضافة الدكاترة قريباً.")); return; }
+  for (const d of found.slice(0, shown)) {
+    const b = el("button", { type: "button" }, "احجز ميعاد");
+    b.addEventListener("click", () => openDoctor(d));
+    list.append(el("div", { class: "card" }, el("b", {}, d.name),
+      el("div", { class: "row", style: "margin:6px 0" }, el("span", { class: "pill rx" }, d.specialty),
+        d.fee ? el("span", { class: "price" }, "الكشف " + money(d.fee)) : null),
+      d.clinic ? el("div", { class: "muted" }, "📍 " + d.clinic) : null,
+      el("div", { class: "muted", style: "margin-bottom:8px" }, "🗓 " + daysText(d.days) + " · من " + timeText(d.start_time) + " إلى " + timeText(d.end_time)), b));
+  }
+  if (found.length > shown) {
+    const more = el("button", { type: "button", class: "light" }, "عرض المزيد");
+    more.addEventListener("click", () => { shown += PAGE; drawDoctors(); });
+    list.append(more);
+  }
+}
+$("docQ").addEventListener("input", () => { shown = PAGE; if (doctors) drawDoctors(); });
+function slotTimes(d, day) {                       // appointment times still ahead on that day
+  const out = [], now = new Date(), today = day === isoDay(now);
+  for (let m = minutes(d.start_time); m < minutes(d.end_time); m += d.slot_minutes)
+    if (!today || m > now.getHours() * 60 + now.getMinutes()) out.push(clockText(m));
+  return out;
+}
+function openDoctor(d) {
+  doctor = d; slot = "";
+  $("docBrowse").hidden = true; $("docBooking").hidden = false; $("bookDone").replaceChildren();
+  $("docInfo").replaceChildren(el("b", {}, d.name), el("div", { class: "muted" }, [d.specialty, d.clinic].filter(Boolean).join(" · ")),
+    d.notes ? el("div", { class: "muted" }, d.notes) : null);
+  const select = $("bookDate"); select.replaceChildren();
+  const open = String(d.days).split(",");
+  for (let i = 0; i <= 30; i++) {
+    const date = new Date(); date.setDate(date.getDate() + i);
+    const day = isoDay(date);
+    if (open.includes(String(date.getDay())) && slotTimes(d, day).length) select.append(el("option", { value: day }, dayText(day)));
+  }
+  drawSlots();
+  window.scrollTo(0, 0);
+}
+async function drawSlots() {
+  const box = $("slots"), d = doctor, day = $("bookDate").value;
+  slot = ""; box.replaceChildren();
+  if (!day) { box.append(el("span", { class: "muted" }, "لا توجد مواعيد متاحة.")); return; }
+  let taken = [];
+  try {
+    taken = demo ? JSON.parse(localStorage.getItem("demoTaken_" + d.id + "_" + day) || "[]")
+      : await api("/rest/v1/rpc/booked_slots", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ p_doctor: d.id, p_date: day }) });
+  } catch (e) { box.append(el("span", { class: "muted" }, "تعذر تحميل المواعيد.")); return; }
+  if (d !== doctor || day !== $("bookDate").value) return;     // the customer moved on while loading
+  box.replaceChildren();
+  for (const t of slotTimes(d, day)) {
+    const b = el("button", { type: "button" }, timeText(t));
+    b.disabled = taken.includes(t);
+    b.addEventListener("click", () => { slot = t; box.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); });
+    box.append(b);
+  }
+}
+$("bookDate").addEventListener("change", drawSlots);
+function closeDoctor() { $("docBooking").hidden = true; $("docBrowse").hidden = false; }
+$("docBack").addEventListener("click", closeDoctor);
+$("bookForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if ($("website3").value) return;
+  const name = $("bookName").value.trim(), phone = digits($("bookPhone").value), day = $("bookDate").value;
+  if (!day || !slot) { alert("اختر اليوم والميعاد."); return; }
+  if (name.length < 2) { alert("اكتب اسم المريض."); return; }
+  if (!/^01\d{9}$/.test(phone)) { alert("اكتب رقم موبايل صحيح (11 رقم يبدأ بـ 01)."); return; }
+  if (!$("bookConsent").checked) { alert("يلزم الموافقة على إرسال البيانات."); return; }
+  if (throttled()) return;
+  const code = newCode("BK"), chosen = slot, d = doctor;
+  const row = { code, doctor_id: d.id, visit_date: day, visit_time: chosen, patient_name: name.slice(0, 80), phone, note: $("bookNote").value.trim().slice(0, 500) };
+  $("bookBtn").disabled = true;
+  try {
+    if (demo) {
+      const key = "demoTaken_" + d.id + "_" + day;
+      localStorage.setItem(key, JSON.stringify([...JSON.parse(localStorage.getItem(key) || "[]"), chosen]));
+      localStorage.setItem("demo_" + code, JSON.stringify({ ...row, doctor_name: d.name }));
+    } else await api("/rest/v1/bookings", { method: "POST", headers: json, body: JSON.stringify(row) });
+    $("bookForm").reset(); closeDoctor();
+    doneBox($("bookDone"), code, "ستؤكد الصيدلية الميعاد.");
+    const rx = el("button", { type: "button" }, "📄 ابعت الروشتة كمان");
+    rx.addEventListener("click", () => { $("rxName").value = name; $("rxPhone").value = phone; show("rx"); });
+    $("bookDone").append(el("div", { class: "card" }, el("p", {}, d.name + " · " + dayText(day) + " · " + timeText(chosen)), rx));
+    $("bookDone").scrollIntoView();
+  } catch (err) {
+    if (String(err).includes("409")) { alert("الميعاد ده اتحجز حالاً. اختار ميعاد تاني."); drawSlots(); }
+    else alert("تعذر الحجز. قد يكون لديك 3 حجوزات مفتوحة بالفعل. حاول ميعاد آخر أو اتصل بالصيدلية.");
+  }
+  $("bookBtn").disabled = false;
+});
+
+// ---- medicine reminders: the customer's own phone calendar rings at each dose ---------------
+// reminders: [{ medicine, dose, times: ["08:00"], start: "2026-12-05", days: 7 }]
+function icsText(t) { return String(t || "").replace(/\\/g, "\\\\").replace(/\r?\n/g, " ").replace(/([,;])/g, "\\$1"); }
+function stamp(day, time) { return day.replace(/-/g, "") + "T" + time.replace(":", "") + "00"; }
+function firstDay(r) { const today = isoDay(new Date()); return r.start && r.start > today ? r.start : today; }
+function daysLeft(r) {
+  const start = new Date((r.start || isoDay(new Date())) + "T00:00"), from = new Date(firstDay(r) + "T00:00");
+  return r.days - Math.round((from - start) / 86400000);
+}
+function buildIcs(items, code) {
+  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//ElOmda Pharmacy//Reminders//AR", "CALSCALE:GREGORIAN"];
+  items.forEach((r, i) => r.times.forEach((t) => lines.push(
+    "BEGIN:VEVENT", "UID:" + code + "-" + i + "-" + t.replace(":", "") + "@elomda", "DTSTAMP:" + stamp(isoDay(new Date()), "00:00"),
+    "DTSTART:" + stamp(firstDay(r), t), "DURATION:PT10M", "RRULE:FREQ=DAILY;COUNT=" + daysLeft(r),
+    "SUMMARY:" + icsText("💊 ميعاد الدوا: " + r.medicine), "DESCRIPTION:" + icsText(r.dose || ""),
+    "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:" + icsText("ميعاد الدوا: " + r.medicine), "TRIGGER:PT0M", "END:VALARM", "END:VEVENT")));
+  lines.push("END:VCALENDAR");
+  return lines.join("\r\n") + "\r\n";
+}
+function googleLink(r, t) {
+  const end = clockText(Math.min(1439, minutes(t) + 10));
+  return "https://calendar.google.com/calendar/render?action=TEMPLATE&text=" + encodeURIComponent("💊 ميعاد الدوا: " + r.medicine) +
+    "&details=" + encodeURIComponent(r.dose || "") + "&dates=" + stamp(firstDay(r), t) + "/" + stamp(firstDay(r), end) +
+    "&recur=" + encodeURIComponent("RRULE:FREQ=DAILY;COUNT=" + daysLeft(r));
+}
+function reminderCard(list, code) {
+  const items = list.filter((r) => r && r.medicine && Array.isArray(r.times) && r.days > 0)
+    .map((r) => ({ ...r, times: r.times.filter((t) => /^\d\d:\d\d$/.test(t)) })).filter((r) => r.times.length && daysLeft(r) > 0);
+  const card = el("div", { class: "card result" }, el("b", {}, "⏰ مواعيد الدوا"));
+  if (!items.length) { card.append(el("p", { class: "muted" }, "انتهت مدة العلاج المسجلة.")); return card; }
+  card.append(el("p", { class: "muted" }, "تقدر تغيّر الساعة حسب يومك، وبعدين ضيفها لتقويم موبايلك علشان يفكرك."));
+  for (const r of items) {
+    const block = el("div", { class: "times" }, el("p", { style: "margin-bottom:2px" }, el("b", {}, r.medicine)),
+      el("div", { class: "muted" }, [r.dose, "باقي " + daysLeft(r) + " يوم"].filter(Boolean).join(" · ")));
+    r.times.forEach((t, k) => {
+      const input = el("input", { type: "time", value: t });
+      const link = el("a", { href: googleLink(r, t), target: "_blank", rel: "noopener" }, "تقويم جوجل");
+      input.addEventListener("change", () => { if (input.value) { r.times[k] = input.value; link.href = googleLink(r, input.value); } });
+      block.append(el("div", {}, input, link));
+    });
+    card.append(block);
+  }
+  const all = el("button", { type: "button" }, "📅 ضيف كل المواعيد للتقويم (آيفون)");
+  all.addEventListener("click", () => {
+    const url = URL.createObjectURL(new Blob([buildIcs(items, code)], { type: "text/calendar;charset=utf-8" }));
+    const a = el("a", { href: url, download: "medicine-times.ics" });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  });
+  card.append(all, el("p", { class: "muted" }, "اتبع تعليمات الطبيب والصيدلي."));
+  return card;
+}
+
 // ---- tabs and contact ---------------------------------------------------------------------
 function show(name) {
   document.querySelectorAll("section").forEach((s) => s.classList.toggle("active", s.id === name));
   document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
   if (name === "offers") loadOffers();
+  if (name === "doctors") loadDoctors();
   if (name === "track") drawCodes();
   window.scrollTo(0, 0);
 }
@@ -529,7 +783,7 @@ $("installClose").addEventListener("click", () => { localStorage.setItem("hideIn
 if (isIos && !standalone) showInstall("لتثبيت التطبيق: اضغط زر المشاركة ثم «إضافة إلى الشاشة الرئيسية»", false);
 if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 const startTab = location.hash.slice(1);
-if (["search", "offers", "ask", "rx", "track", "contact"].includes(startTab)) show(startTab);
+if (["search", "doctors", "offers", "ask", "rx", "track", "contact"].includes(startTab)) show(startTab);
 </script>
 </body>
 </html>
